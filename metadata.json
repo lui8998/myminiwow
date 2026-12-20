@@ -1,0 +1,6 @@
+{
+  "name": "Sunspire Chronicles",
+  "description": "A 2.5D isometric tactical idle RPG featuring classic Holy Trinity party combat, threat management, customizable gambit macros, talent trees, colorized loot, and 5-man dungeon boss encounters.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

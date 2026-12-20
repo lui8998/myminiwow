@@ -1,0 +1,251 @@
+# Master Engineering & Game Design Specification (v2.0)
+# Project: CHRONICLES OF DAWNSHIRE (2.5D Tactical Semi-Idle Fantasy RPG)
+
+## 1. Vision & Architectural Pillars
+You are a Principal Game Engine Architect, Technical Artist, and Lead Combat Designer. Build a flagship **2.5D Isometric Web Semi-Idle Tactical RPG** deeply inspired by classic *World of Warcraft* (specifically the iconic Human/Alliance progression fantasy, painterly stylized hand-crafted art direction, Holy Trinity 5-man party dynamics, deep custom skill crafting, and seamless hybrid Manual/Idle combat).
+
+### The 5 Non-Negotiable Core Pillars
+1. **Main Avatar + Customizable 5-Man Mercenary Roster**: The player creates a flagship **Main Character (MC)** from 6 distinct classes, then recruits, swaps, gears, and programs up to 4 AI Mercenary Companions at the Tavern to form a synergistic 5-man party (`1 Tank + 1 Healer + 3 DPS`, or custom off-meta comps).
+2. **MC Skill Forge & 3-Branch Talent Matrix**: Beyond leveling up and allocating Talent Trees, the Main Character unlocks a **Runic Skill Forge**—allowing players to design/mutate skills by combining `[Base Delivery] + [Elemental/Martial School] + [Up to 3 Modifier Runes] + [Trigger Condition]` with deterministic mana/rage/cooldown budget math.
+3. **Hyper-Detailed Stylized Painterly Warcraft Art Pipeline ("200x Visual Fidelity")**: Zero flat untextured primitives. Implement a **Procedural Painterly Texture & Shader Pipeline** (hand-painted brushstroke normal/albedo canvas synthesis, fresnel rim-lighting, swaying stylized foliage, water ripples, atmospheric volumetric-style height fog, parchment quest tomes, and multi-layered beveled SVG/Canvas spell icons with classic radial cooldown sweeps).
+4. **4-Act Alliance-Inspired Epic Storyline & Quest Engine**: A full narrative campaign mirroring the classic Human Kingdom arc—uncovering a conspiracy linking local bandits, corrupt nobles, orcish warbands, undead curses, and a disguised draconic cabal infiltrating the Crown. Complete with overhead `!` / `?` 3D quest markers, parchment dialogue scrolls, lore books, and cinematic boss intros.
+5. **Hybrid Manual Control + Gambit Auto-Combat**: Instantaneous, zero-friction takeover. Players can sit back in `FULL IDLE` mode, click any ability on the **10-Slot Classic Action Bar** (`1-9, 0`) to queue an immediate manual override, click-to-move/kite out of ground AoE telegraphs (`WASD` or Right-Click), manually tab-target (`Tab`), or toggle `SEMI-AUTO` (AI handles filler rotation; player controls major cooldowns, interrupts, and movement).
+
+### Strict Engineering Rules
+- **100% Decoupled Simulation Core (`src/sim/`)**: Pure TypeScript, zero `three`/`react`/`window` dependencies. Runs at a deterministic `20 Hz` (`50ms` per tick) for crisp manual responsiveness while supporting `20,000-tick` headless offline fast-forwarding in `<100ms`.
+- **IP-Safe Homage**: Capture the unmistakable *feel*, color palette, silhouette proportions, UI framing, and narrative cadence of classic Azeroth while using original proper nouns (*Kingdom of Valenhold*, *Goldbrook Shire*, *Westgrain Fallow*, *Crimson Mason Brotherhood*, *Duskhollow*).
+- **No Broken External Assets**: Every texture, icon, terrain splatmap, character mesh, weapon model, and particle sprite MUST be generated deterministically in code via procedural Canvas2D/WebGL generators, while exposing clean `.glb` / `.ktx2` asset registry hooks for external art drops.
+- **No Stubs or Placeholders**: Every phase must ship complete formulas, complete data tables, and working interactive UI.
+
+---
+
+## 2. Tech Stack & Modular Directory Topology
+- **Runtime & Bundler**: Vite 6 + TypeScript 5.7 (`strict: true`, `noUncheckedIndexedAccess: true`)
+- **3D/2.5D Render Engine**: Three.js (`WebGLRenderer`, custom `ShaderMaterial` painterly chunks, `InstancedMesh` foliage/props, `EffectComposer` with subtle bloom & vignette)
+- **UI & HUD Layer**: React 19 + Tailwind CSS v4 + Zustand (selector-optimized slices)
+- **Concurrency & Storage**: Web Workers (`sim.worker.ts`) + `Dexie.js` (IndexedDB save slots, auto-save, compressed Base64 save string import/export)
+- **Audio Synthesis (Bonus Immersion)**: Web Audio API procedural SFX synthesizer (metallic sword clangs, arcane whooshes, quest completion brass fanfare, parchment page rustle—zero external MP3 required)
+- **Testing**: Vitest (deterministic combat, skill-forge budget balance, quest state machine, threat & manual override priority)
+
+```text
+src/
+├── sim/                            # PURE TS DETERMINISTIC 20Hz ENGINE (50ms/tick)
+│   ├── rng.ts                      # Seeded Mulberry32 PRNG
+│   ├── types/                      # Strict domain schemas
+│   │   ├── unit.ts                 # MainCharacter, Companion, Monster, BossPhase
+│   │   ├── combat.ts               # DamagePacket, ThreatTable, Buff, Aura, CastState
+│   │   ├── skillForge.ts           # CustomSkillBlueprint, SkillRune, CostBudget
+│   │   ├── item.ts                 # 12 Equipment Slots, Gems, Sets, Affixes, LootTable
+│   │   └── quest.ts                # StoryAct, QuestNode, Objective, WorldFlag, NPC
+│   ├── formulas.ts                 # Mitigation, Glancing/Crushing, Crit, Haste, Threat
+│   ├── skillForgeEngine.ts         # Compiles CustomSkillBlueprint -> executable SkillDef
+│   ├── manualCommandQueue.ts       # Handles WASD/Click move, manual casts, target lock
+│   ├── gambitEvaluator.ts          # AI companion & MC fallback IF-THEN macro engine
+│   ├── bossScriptEngine.ts         # Multi-phase dungeon bosses, telegraphs, adds, enrage
+│   ├── questDirector.ts            # Tracks kills, drops, escorts, boss flags, phase shifts
+│   ├── combatEngine.ts             # Master 20Hz world loop & spatial collision/range grid
+│   ├── offlineCatchup.ts           # Exact tick replay (<30m) + Monte Carlo KPM (>30m)
+│   └── content/                    # RICH DATA REGISTRIES
+│       ├── classesAndSpecs.ts      # 6 Classes x 3 Talent Branches (54+ talent nodes)
+│       ├── baseSkillsAndRunes.ts   # 36 Class Skills + 24 Skill Forge Modifier Runes
+│       ├── rosterTemplates.ts      # Recruitable Tavern Companions with traits & banter
+│       ├── act1to4Storyline.ts     # 32+ Narrative Quests across 4 Zones + 3 Dungeons
+│       └── itemDatabase.ts         # Suffixes, Dungeon Blues, Set Epics, Legendary Quest Weapons
+├── art/                            # PROCEDURAL WARCRAFT PAINTERLY ART PIPELINE
+│   ├── PainterlyTextureGen.ts      # 512x512 hand-painted stone, wood, grass, metal, fur canvases
+│   ├── WarcraftIconGenerator.ts    # Multi-layer 128x128 stylized spell/item icons w/ bevel frames
+│   ├── StylizedShaders.ts          # Custom GLSL: warm sun key, cool sky fill, rim highlight, splatmap
+│   ├── HeroChibiRig.ts             # Heroic-proportion chunky armor/pauldrons/cape/weapon rig
+│   ├── EnvironmentBuilder.ts       # Goldbrook tavern, cobblestones, lanterns, pines, wheat, mines
+│   └── ProceduralAudio.ts          # Web Audio API UI clicks, crits, level-up & quest horn
+├── renderer/                       # THREE.JS 2.5D SCENE & INTERACTION
+│   ├── IsometricViewport.ts        # Ortho/Low-FOV hybrid camera, raycast click-to-move & target
+│   ├── TelegraphProjector.ts       # Crisp decals for Boss AoE cones, cleave arcs, safe zones
+│   ├── VFXDirector.ts              # Spell ribbons, frost shards, holy pillars, weapon trails
+│   └── FloatingOverlayManager.ts   # Overhead !/? quest icons, nameplates, castbars, WoW crits
+├── worker/
+│   └── sim.worker.ts               # Bidirectional command/snapshot protocol
+└── ui/                             # AUTHENTIC WARCRAFT DARK-GOLD & PARCHMENT UI
+    ├── MainHUD.tsx                 # Action Bar, Unit Frames, Minimap, Quest Tracker, DPS Meter
+    ├── ActionBar10Slot.tsx         # Keybound [1-0] slots, radial GCD/CD sweep, proc glow border
+    ├── ControlModeSwitch.tsx       # [FULL IDLE] | [SEMI-AUTO] | [MANUAL CONTROL] + Auto-Cast toggles
+    ├── PartyCompositionModal.tsx   # Tavern Roster & 5-Man Formation/Synergy Planner
+    ├── SkillForgeWorkshop.tsx      # Drag-and-drop Custom Skill Designer + live DPS/Resource preview
+    ├── TalentTreeWindow.tsx        # Classic 3-column parchment/art background talent allocator
+    ├── ParchmentQuestDialog.tsx    # Wax-seal quest accept/turn-in tome, lore text, reward picker
+    ├── CharacterAndBagWindow.tsx   # 12-slot Paper Doll, set bonus tracker, hover stat-delta tooltips
+    └── DungeonJournalModal.tsx     # Boss lore, phase breakdown, loot table preview
+```
+
+---
+
+## 3. Pillar 1: Main Character & 5-Man Party Composition System
+
+### 3.1 The 6 Playable Classes (Available for Main Character & Tavern Companions)
+Each class features unique resource mechanics, armor proficiency, party raid buff, and 3 specializations:
+
+| Class | Armor | Resource | Iconic Mechanics & Specs | Party Raid Buff |
+| :--- | :--- | :--- | :--- | :--- |
+| **Paladin (Dawnbringer)** | Plate | Mana + Holy Seals | **Protection** (AoE consecration tank) / **Holy** (single-target beacon healer) / **Retribution** (2H burst DPS) | *Blessing of Kings* (+8% All Primary Stats) |
+| **Warrior (Vanguard)** | Plate | Rage (0-100) | **Shieldwall** (mitigation boss tank) / **Arms** (bleed & mortal strike) / **Fury** (dual-wield execute) | *Battle Shout* (+10% Melee Attack Power) |
+| **Priest (Cleric)** | Cloth | Mana (5s Rule) | **Discipline** (absorbs & shields) / **Holy** (AoE prayer healer) / **Shadow** (DoT & vampiric mana battery) | *Power Word: Fortitude* (+12% Stamina) |
+| **Mage (Arcanist)** | Cloth | Mana | **Frost** (slows, shatters, control) / **Fire** (ignite crit chains) / **Arcane** (mana-burn burst phases) | *Arcane Brilliance* (+10% Intellect & Spell Crit) |
+| **Rogue (Shadowblade)** | Leather | Energy (100) + Combo Pts (1-5) | **Assassination** (poisons) / **Combat** (cleave & fast interrupts) / **Subtlety** (ambush & evasion off-tank) | *Expose Weakness* (+5% Physical Crit against boss) |
+| **Ranger (Wildstalker)** | Mail | Focus + Pet Companion | **Beastmaster** (bear off-tank pet) / **Marksmanship** (long-range aimed crits) / **Survival** (traps & AoE) | *Trueshot Aura* (+8% Haste to party) |
+
+### 3.2 Party Architecture & Tavern Mercenary Roster
+- **Main Character (Slot 1 - Leader)**: Chosen at New Game creation (custom name, class, visual hair/beard/armor tint). Permanently in the party; the direct avatar for manual movement, quest turn-ins, and the **Runic Skill Forge**.
+- **Companion Slots (Slots 2 to 5)**: Unlocked rapidly during Act 1 (Lv 1 -> Solo MC; Lv 3 -> 2-man; Lv 5 -> 3-man; Lv 8 -> full 5-man squad).
+- **Tavern Roster (`PartyCompositionModal`)**:
+  - Maintain a bench of **10+ named, hand-crafted Companions** met through the storyline (e.g., *Marshal Garret* [Prot Warrior], *Sister Elara* [Holy Priest], *Fizzlebang Sparks* [Fire Mage], *Vane Quickblade* [Combat Rogue]).
+  - **Flexible Role Assignment**: If the player's MC is a **Fire Mage (DPS)**, they recruit `1 Tank + 1 Healer + 2 DPS`. If the player's MC is a **Protection Warrior (Tank)**, they can run `MC Tank + 1 Healer + 3 DPS` (or `2 Healers + 2 DPS` for brutal progression bosses).
+  - **Cross-Class Combo Synergies**: Implement active combat state combos across party members:
+    - *Frozen* target (Mage Frost Nova) + Warrior *Shattering Slam* or Mage *Ice Lance* = `2.5x` Crit multiplier.
+    - Warrior *Sunder Armor (5 stacks)* + Rogue *Eviscerate* = triggers *Bleeding Rupture*.
+    - Priest *Weakened Soul / Holy Fire* + Paladin *Judgement* = restores `4%` party Mana.
+  - **Shared Armory & Individual Gambits**: Every companion has full 12-slot equipment paper-doll gearing, automatic talent templates (or manual override), and an individual Gambit priority list.
+
+---
+
+## 4. Pillar 2: Main Character Leveling, Talents & The "Runic Skill Forge"
+
+### 4.1 Leveling & 3-Branch Classic Talent Trees (Lv 1 – 40)
+- **Stat Growth**: Base primary stats scale per level by class table; every level grants **1 Talent Point** (starting at Lv 5) and unlocks new Base Skill ranks or Forge Rune slots.
+- **Classic Tiered Tree**: 3 columns per class, 5 rows deep. Includes `0/5` incremental nodes (e.g., *+2/4/6/8/10% Crit Damage*), `0/1` keystone actives in Row 3 & Row 5 (e.g., *Pyroblast*, *Shield Slam*, *Shadowform*, *Divine Storm*), with connector arrows enforcing prerequisite point totals (`5 pts` per row). One-click gold respec.
+
+### 4.2 The Runic Skill Forge (`src/sim/skillForgeEngine.ts`)
+The Main Character possesses `3 Custom Forged Skill Slots` that sit directly on their Action Bar alongside standard class skills. Players craft bespoke abilities via a deterministic **Point & Cost Budget Engine** (so custom skills feel overpowered when clever, yet mathematically bounded against infinite 0-cooldown exploits):
+
+1. **Step 1 — Choose Delivery Archetype**:
+   - `MELEE_STRIKE` (Weapon Damage % scaling, instant, 5m range)
+   - `PROJECTILE_BOLT` (Spell/Ranged AP scaling, 1.5s–2.5s cast, 25m range, travel speed)
+   - `GROUND_NOVA_AOE` (Centered on caster or target reticle, 8m radius, hits up to 6 targets)
+   - `CHANNELED_BEAM` (Ticks every 0.5s over 3s, slows or heals)
+   - `HOLY_MEND_OR_WARD` (Direct ally heal or damage-absorbing barrier)
+2. **Step 2 — Choose Damage/Effect School**:
+   - `PHYSICAL`, `FIRE`, `FROST`, `ARCANE`, `HOLY`, `SHADOW`, `NATURE`.
+3. **Step 3 — Socket up to 3 Modifier Runes (24 Runes unlockable via quests & boss drops)**:
+   - *Rune of Forked Lightning*: Chains to `+2` nearby enemies at `60%` efficacy (`+25%` resource cost).
+   - *Rune of Leeching*: Converts `20%` of damage dealt into self/lowest-ally healing (`+2s` cooldown).
+   - *Rune of Detonation*: Consumes active DoT/Chill on target for `180%` instant burst (`+4s` cooldown).
+   - *Rune of the Juggernaut*: Generates `+250%` bonus Threat and grants `15%` Block for 4s.
+   - *Rune of Execution*: Deals `+100%` damage to targets below `25%` HP.
+   - *Rune of Hair-Trigger*: Makes a cast-time spell **Instant Cast** (`-20%` base damage, `+6s` cooldown).
+   - *Rune of Interrupting Shock*: Silences and interrupts enemy spellcasting (`+10s` cooldown, off-GCD).
+4. **Live Balance & Preview Card**: As runes are dragged into the anvil, dynamically compute and display theWoW-authentic tooltip: exact Mana/Rage/Energy cost, Cast Time, Cooldown, Coefficient scaling, Threat modifier, and a **"Simulated 30s Dummy DPS Preview"**. Custom forged skills automatically get a custom procedurally composited icon and custom VFX color/behavior!
+
+---
+
+## 5. Pillar 3: "200x Fidelity" Stylized Warcraft Art Direction (`src/art/`)
+
+To achieve an unmistakable classic Warcraft visual identity completely programmatically without bland basic Three.js shapes, implement all four layers below:
+
+### 5.1 Procedural Painterly Texture Synthesis (`PainterlyTextureGen.ts`)
+Never use flat `MeshStandardMaterial({ color: 0x00ff00 })`. Before scene boot, generate and cache `512x512` seamless stylized `CanvasTexture` maps (Albedo + Bump/Roughness) using layered multi-octave value noise + **directional painterly bristle strokes**:
+- **Terrain Splatting Shader**: Blend 4 hand-painted terrain layers on a sculpted vertex-displaced terrain mesh: lush clover grass (`#3b6e28` with warm sunlit tips `#6ea138`), worn dirt road (`#7a5a3a` with wagon wheel ruts and pebble highlights), mossy cobblestone (`#5c636a` with dark mortar cavities), and scorched/corrupted earth for late-game zones.
+- **Architectural & Prop Materials**: Hand-painted blue/red Alliance roof shingles, warm oak timber beams with woodgrain streaks, wrought-iron lanterns emitting warm `#ffaa44` point lights, wooden tavern barrels, notices boards, minecart rails, and glowing runestones.
+
+### 5.2 Heroic "Chunky Silhouette" Character & Armor Rig (`HeroChibiRig.ts`)
+Warcraft's visual magic comes from **exaggerated top-down silhouettes** readable at isometric distance:
+- Construct articulated hierarchical rigs (Pelvis, Torso, Head, Left/Right Oversized Pauldrons, Forearms/Gauntlets, Boots, flowing Vertex-Animated Cape, MainHand Socket, OffHand Socket).
+- **Exaggerated Pauldrons & Headgear**: Plate tanks wear broad, trim-gilded shoulderplates and visored helms/plumes; Mages wear wide-brimmed pointed wizard hats or glowing arcane circlets with shoulder tomes; Priests wear golden halos/cowls; Rogues wear masked hoods and dual curved daggers.
+- **Stylized Rim-Lit Shader**: Inject custom shader chunk adding a cool sky-blue hemisphere fill from above, warm golden sunlight key, soft ambient occlusion in armor crevices, and a crisp `Fresnel` rim highlight so characters pop vividly against dark dungeon floors.
+- **Procedural Animation State Machine**: Smoothly blend Idle breathing, energetic Run cycle with cape flutter, Wind-up -> Impact weapon slash with smear ribbon, Dual-hand spell channeling with floating arcane sigil ring beneath feet, Shield Block recoil, and dramatic Death collapse.
+
+### 5.3 Multi-Layer Warcraft Icon Generator (`WarcraftIconGenerator.ts`)
+Every single skill (36+ class skills + custom forged skills) and item (60+ gear pieces) MUST render a crisp `128x128` painterly icon—no generic monochrome flat SVGs:
+1. **Background Layer**: Radial elemental gradient + painted energy streaks (fiery magma swirls, frost crystals, holy golden sunbeams, shadow tendrils, steel forge sparks).
+2. **Subject Silhouette & Rim Highlights**: Multi-stop gradient painted weapon/symbol (broad-bladed greatsword, glowing chalice, shattered skull, arcane missile cluster, iron kite shield) with thick dark contour outline (`3px #120d0a`) and bright specular edge highlight (`#fff4cc`).
+3. **Classic Metallic Bevel Frame**: Authentic dark iron/gold chamfered outer border with subtle corner rivets, overlaid by rarity border glow (`#1eff00`, `#0070dd`, `#a335ee`, `#ff8000`) and classic clockwise dark- wedge **Cooldown Sweep** + golden sparkling **Proc Ants Border** when a free instant-cast proc triggers!
+
+### 5.4 Zone Biomes & Atmospheric Lighting
+Each zone dynamically transitions sky dome, directional light color, height fog, ground splat palette, and ambient particles (drifting golden dandelion seeds in Goldbrook, blowing dust motes in Westgrain, glowing orange embers in Redcrest, eerie green wisps in Duskhollow).
+
+---
+
+## 6. Pillar 4: Epic 4-Act Alliance-Style Storyline & Quest Engine
+
+Implement a rich, continuous narrative campaign (`act1to4Storyline.ts` + `questDirector.ts`) inspired by the beloved Human Kingdom progression arc:
+
+### The 4 Acts & Zones
+1. **Act I — Goldbrook Shire (Lv 1–10 | Lush Forest, Abbey, Farmsteads & Jasper Mine)**
+   - *Narrative*: What begins as routine patrols clearing Kobold candle-thieves (*"You no take lantern!"*) and Riverpaw Gnoll raiders reveals intercepted ciphered ledgers signed with a red mason's seal—pointing to an organized uprising while the Kingdom's regular army is deployed afar.
+   - *Hub & Landmarks*: Northvale Abbey, Goldbrook Lion's Pride Tavern (unlocks Companion Roster), Jasper Lode Mine.
+2. **Act II — Westgrain Fallow & The Deadmines of Ironcove (Lv 10–20 | Golden Harvest Plains, Abandoned Homesteads, Underground Drydock)**
+   - *Narrative*: Unpaid stonemasons who rebuilt the capital were betrayed by corrupt nobles and formed the **Crimson Brotherhood**. Track their spies across windswept wheat fields and harvest-golem ambushes down into a massive subterranean naval cavern where Brotherhood kingpin ** Edwin Vancleef-homage ("Master Architect Harlan Stark")** constructs an ironclad dreadnought aimed at the capital's harbor.
+   - *5-Man Dungeon 1*: **The Ironcove Drydock** (3 Bosses: *Ogre Foreman Rhok*, *Goblin Foundry-Master Sneed*, *Architect Harlan Stark* atop the warship deck).
+3. **Act III — Redcrest Canyon & Blackcrag Keep (Lv 20–30 | Autumnal Mountain Pass, Lakeshire Bridge, Orcish Siege Outpost)**
+   - *Narrative*: Bridge supplies from the capital are mysteriously vetoed in the Royal Court by the seductive **Lady Katrana Onyx** while Blackcrag Orc warbands and dark whelplings lay siege to Lakeshire Stonebridge. Help Magistrate Solomon forge a desperate pact and assault the mountain fortress.
+   - *5-Man Dungeon 2*: **Blackcrag Spire** (2 Bosses: *Warlord Rendkar* & *Wyrm-Binder Thalox*).
+4. **Act IV — Duskhollow Woods & The Royal Keep Conspiracy (Lv 30–40 | Gothic Moonlit Woods, Haunted Manor, Dragonflight Sanctum)**
+   - *Narrative*: Deciphering the Brotherhood's unpaid contracts and the Blackcrag orc orders in cursed Duskhollow proves both crises were orchestrated from inside the Royal Throne Room. Unmask **Lady Onyx** as a disguised Broodmother of the Obsidian Dragonflight manipulating the regency, culminating in an epic multi-phase Dragon Lair confrontation.
+   - *5-Man Raid-Style Dungeon 3*: **Sanctum of the Obsidian Brood** (3 Bosses culminating in *Broodmother Nyxaria* with Ground Phase, Air Fireball Breath Phase, and Whelp Swarm Phase).
+
+### Quest UX & World Interactivity
+- **3D Overhead Quest Markers**: Crisp golden `!` (Available Quest), silver `?` (In-Progress), and glowing golden `?` (Ready for Turn-in) hovering over richly dressed Quest Giver NPCs stationed at the camp edge of the 2.5D diorama.
+- **Authentic Parchment Quest Tome (`ParchmentQuestDialog.tsx`)**: Aged textured parchment background (`#e8d5b5`), dark ink serif typography, immersive 2-paragraph story flavor text, clear objective summary, guaranteed Gold/XP, and **"Choose One of Three Rewards"** class-appropriate gear selection!
+- **Quest Types**: Monster Kill Counts, Named Elite Bounty Heads, Item Drop Collection (with authentic flavor tooltips), Escort/Holdout Survival Waves, and Dungeon Boss Decapitation Quests.
+- **Smart Idle-Quest Integration**: Players can toggle `Auto-Advance Story Quests` (party automatically fights current quest targets and flags glowing `[Complete Quest!]` toast) OR manually click NPCs in camp to read lore and pick quest rewards.
+
+---
+
+## 7. Pillar 5: Seamless Manual Combat + Tactical Idle Hybrid (`src/sim/manualCommandQueue.ts`)
+
+The combat feel must satisfy both **hands-off second-monitor idlers** and **hands-on WoW dungeon tacticians**:
+
+### 7.1 Three Control Modes (One-Click Hot-Swap Anytime Mid-Fight)
+1. **`FULL IDLE` (Default AFK Mode)**: Both Main Character and all 4 Companions execute their movement positioning (Tank in front, Melee behind enemy back to avoid parry, Ranged/Healer at 18m spread) and Gambit skill rotations automatically.
+2. **`SEMI-AUTO` (Tactical Commander Mode)**: AI executes basic filler rotations, while holding major 30s+ Cooldowns, Potions, and Interrupts for the player; clicking the ground repositions the MC (or drags a "Gather Rally Banner" to pull the whole 5-man squad out of Dragon Breath fire!).
+3. **`FULL MANUAL` (Direct ARPG/MMO Control)**: Main Character movement (`WASD` or Right-Click ground with glowing green target ring) and skill execution (`1–9, 0` hotkeys or mouse clicks) are 100% player-controlled; only auto-attack swings run passively while in range. The 4 Companions continue executing their smart AI Gambits alongside you.
+
+### 7.2 Authentic MMO Combat Tactility (Spell Queueing, Target Selection, Auto-Cast Toggle)
+- **400ms Spell Queue Window ("Custom Lag Tolerance")**: Pressing hotkey `2` during the last `400ms` (8 ticks) of the `1.5s` Global Cooldown buffers the ability with a highlighted gold border and fires it on the exact tick GCD expires—making manual rotation feel buttery smooth.
+- **Right-Click Slot Auto-Cast Toggle (Warcraft III / Pet Bar Style)**: Even in `SEMI-AUTO` or `MANUAL`, right-clicking any slot on the MC's 10-slot Action Bar toggles swirling golden corner sparks (`Auto-Cast ON/OFF`), letting the player automate 3 filler skills while manually timing 4 burst/defensive skills!
+- **Interactive Targeting**:
+  - Left-click any 3D enemy or click enemy nameplate -> sets MC `Hard Target` (red target circle with directional chevrons under monster feet + top-center Enemy Target Frame & Castbar).
+  - `Tab` key cycles nearest living enemies (prioritizing actively casting enemies!).
+  - Clicking an Ally Unit Frame allows manual targeted heals/shields (`Flash of Light`, `Power Word: Shield`, `Lay on Hands`) or supports mouseover/defensive target forwarding.
+- **Tactical Ground Telegraphs & Rally Flag (`Key: G`)**: Bosses project crisp warning decals on the terrain (e.g., *2.5s Red Frontal Cleave Cone*, *Swirling Purple Void Zone*, *Stack-Soak Meteor Circle*). Pressing `G` drops a **Command Banner** causing all 4 AI companions to briskly dodge/reposition to the banner for 4 seconds before resuming combat!
+
+---
+
+## 8. Deep RPG Systems & Authentic Classic UI Layout
+
+### 8.1 Combat Math Fidelity (`src/sim/formulas.ts`)
+- **Attack Table Roll**: Miss, Dodge, Parry (front arc only—rewarding melee flanking!), Block (reduces physical hit by `Shield Block Value`), Crit (`2.0x` physical, `1.5x` base spell / `2.0x` via talents), Normal Hit.
+- **Threat & Sticky Aggro (`110%` Melee / `130%` Ranged)**: Visualized directly on enemy nameplates (Green = Tank securely holds aggro; Yellow = approaching 95% OT threshold; Flashing Red = YOU HAVE AGGRO!).
+- **12-Slot Paper Doll & Itemization**: `Head, Neck, Shoulder, Back (Cloak), Chest, Wrist, Hands, Waist, Legs, Feet, Trinket, MainHand, OffHand` + Dungeon Tier Set Bonuses (`(2) Set: ...`, `(4) Set: ...`).
+
+### 8.2 Classic Dark-Gold & Parchment HUD Layout
+Keep the central 65% viewport unobstructed for the gorgeous 2.5D painterly battlefield:
+- **Top-Left**: Main Character Portrait Frame (Level badge, Class emblem, thick HP bar, Mana/Rage/Energy bar, active Buff/Debuff icon row) + adjacent **Target Frame** (showing Elite Golden Dragon Frame wrap around Bosses/Elites + large interruptible Cast Bar + Target-of-Target mini-pill).
+- **Bottom-Left (Stacked Raid/Party Frames)**: Clean 5-unit raid frames showing class-colored HP bars (`Warrior Brown #C79C6E`, `Paladin Pink #F58CBA`, `Priest White #FFFFFF`, `Mage Cyan #69CCF0`, `Rogue Yellow #FFF569`, `Ranger Green #ABD473`), resource strip, incoming heal prediction bar, dispellable debuff border highlight, and aggro threat warning pip.
+- **Bottom-Center (Classic Gryphon-Flanked Main Action Bar)**:
+  - 10 keybound slots (`1`–`0`) flanked by stylized carved golden gryphon/lion end-caps.
+  - Thin segmented **Purple/Blue Experience Bar** (`20 bubbles`) running full width immediately above the Action Bar (`Rested XP` bonus indicator).
+  - Micro-Menu buttons beside bar: `[C] Character & Gear`, `[N] Talents`, `[K] Runic Skill Forge`, `[P] Tavern Party Roster`, `[M] Gambit AI Macros`, `[L] Quest Tome`, `[J] Dungeon Journal`.
+- **Top-Right**: Stylized circular/square **Zone Minimap & Biome Clock** + collapsible **Parchment Quest Tracker** (click objective to auto-focus or trigger Boss Encounter) + collapsible **Recount Damage / Healing / Threat Meter**.
+
+---
+
+## 9. Sequential Implementation Roadmap & Verification Gates
+
+Execute strictly phase-by-phase. Run `tsc --noEmit` and `vitest run` at every gate. Do NOT skip ahead or leave `// TODO` stubs.
+
+### Phase 1: 20Hz Deterministic Combat, Skill Forge & 6-Class Data Core
+1. Build `rng.ts`, `types/*`, `formulas.ts`, `skillForgeEngine.ts`, `manualCommandQueue.ts`, `gambitEvaluator.ts`, `combatEngine.ts`, and `offlineCatchup.ts`.
+2. Author complete content tables for all **6 Classes**, **18 Talent Specs**, **36 Class Skills**, **24 Skill Forge Runes**, and **10 Tavern Companions**.
+3. **Vitest Gate**: Verify deterministic combat replay, sticky 110%/130% aggro & Taunt, cross-class Shatter/Sunder combos, Skill Forge cost/cooldown budget bounds, 400ms manual spell-queue override mid-idle, and `<100ms` 12-hour offline simulation.
+
+### Phase 2: 4-Act Alliance Storyline, Quest Director & Multi-Phase Boss Engine
+1. Implement `act1to4Storyline.ts` (32+ quests across *Goldbrook Shire*, *Westgrain Fallow*, *Redcrest Canyon*, *Duskhollow & Royal Sanctum*), `itemDatabase.ts` (random affixes, dungeon blues, 6 class armor sets, quest reward choices), `questDirector.ts`, and `bossScriptEngine.ts` (3 complete 5-man Dungeons with telegraphed boss mechanics).
+2. Wire `sim.worker.ts`, Zustand slices, and `Dexie.js` IndexedDB persistence + Base64 import/export.
+3. **Vitest Gate**: Verify full Act 1 -> Act 4 quest progression state machine, item reward selection, auto-salvage rules, and Boss ground-telegraph avoidance via `G` Rally Banner command.
+
+### Phase 3: "200x Fidelity" Painterly Art Pipeline & 2.5D Three.js Battlefield
+1. Implement `PainterlyTextureGen.ts`, `StylizedShaders.ts`, `WarcraftIconGenerator.ts` (caching crisp 128x128 framed painterly icons for all skills, runes, and items), and `ProceduralAudio.ts`.
+2. Build `HeroChibiRig.ts` (distinct chunky armor/pauldrons/hats/capes/weapons per class & rarity glow), `EnvironmentBuilder.ts` (4 distinct hand-painted zone dioramas + dungeon arenas with warm lanterns, swaying foliage, and atmospheric fog), `IsometricViewport.ts` (WASD + Right-click movement, click/Tab targeting), `TelegraphProjector.ts`, `VFXDirector.ts`, and `FloatingOverlayManager.ts` (`!` / `?` 3D quest markers, castbars, crits).
+
+### Phase 4: Authentic Warcraft HUD, Runic Skill Forge UI & Polish
+1. Build the Gryphon-flanked `ActionBar10Slot` (cooldown sweeps, proc borders, right-click auto-cast sparks, keybinds `1-0`, `Tab`, `G`, `WASD`), `PartyCompositionModal` (Tavern 5-man squad builder with synergy badges), `SkillForgeWorkshop` (interactive rune anvil + live tooltip/DPS preview), `TalentTreeWindow`, `ParchmentQuestDialog` (wax seal, lore story, 1-of-3 gear reward picker), `CharacterAndBagWindow` (12-slot paper doll + stat comparison tooltips), `DamageMeterWidget`, and `OfflineReportModal`.
+2. Run `npm run build` and verify zero TypeScript errors, smooth 60 FPS rendering, and immediate out-of-the-box playability from Character Creation (choosing your Main Character's Name & Class in Goldbrook Abbey) all the way to slaying Broodmother Nyxaria.

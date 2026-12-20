@@ -1,0 +1,584 @@
+{
+  "version": "4.0.0",
+  "generatedAt": "2026-12-19T15:27:28.202Z",
+  "models": [
+    {
+      "id": "hero_dawnbringer",
+      "category": "hero",
+      "url": "/assets/models/hero_dawnbringer.glb",
+      "source": "offline_synthesized",
+      "bytes": 2748,
+      "sha256": "f23d6e4e975f3fc9",
+      "sockets": [
+        "RightHand_Socket",
+        "LeftHand_Socket",
+        "Back_Socket",
+        "Head_Socket"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    },
+    {
+      "id": "hero_vanguard",
+      "category": "hero",
+      "url": "/assets/models/hero_vanguard.glb",
+      "source": "offline_synthesized",
+      "bytes": 2748,
+      "sha256": "a1af1d5240c566c5",
+      "sockets": [
+        "RightHand_Socket",
+        "LeftHand_Socket",
+        "Back_Socket",
+        "Head_Socket"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    },
+    {
+      "id": "hero_cleric",
+      "category": "hero",
+      "url": "/assets/models/hero_cleric.glb",
+      "source": "offline_synthesized",
+      "bytes": 2740,
+      "sha256": "8963c56b18c684c9",
+      "sockets": [
+        "RightHand_Socket",
+        "LeftHand_Socket",
+        "Back_Socket",
+        "Head_Socket"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    },
+    {
+      "id": "hero_arcanist",
+      "category": "hero",
+      "url": "/assets/models/hero_arcanist.glb",
+      "source": "offline_synthesized",
+      "bytes": 2748,
+      "sha256": "64676962bcb513da",
+      "sockets": [
+        "RightHand_Socket",
+        "LeftHand_Socket",
+        "Back_Socket",
+        "Head_Socket"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    },
+    {
+      "id": "hero_shadowblade",
+      "category": "hero",
+      "url": "/assets/models/hero_shadowblade.glb",
+      "source": "offline_synthesized",
+      "bytes": 2760,
+      "sha256": "7a5c6baa09e03a0c",
+      "sockets": [
+        "RightHand_Socket",
+        "LeftHand_Socket",
+        "Back_Socket",
+        "Head_Socket"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    },
+    {
+      "id": "hero_wildstalker",
+      "category": "hero",
+      "url": "/assets/models/hero_wildstalker.glb",
+      "source": "offline_synthesized",
+      "bytes": 2748,
+      "sha256": "f0e095685ebcc374",
+      "sockets": [
+        "RightHand_Socket",
+        "LeftHand_Socket",
+        "Back_Socket",
+        "Head_Socket"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    },
+    {
+      "id": "monster_gnoll_raider",
+      "category": "monster",
+      "url": "/assets/models/monster_gnoll_raider.glb",
+      "source": "offline_synthesized",
+      "bytes": 2780,
+      "sha256": "baba01ec0ffedf5c",
+      "sockets": [
+        "RightHand_Socket",
+        "LeftHand_Socket",
+        "Head_Socket"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    },
+    {
+      "id": "boss_obsidian_drake",
+      "category": "monster",
+      "url": "/assets/models/boss_obsidian_drake.glb",
+      "source": "offline_synthesized",
+      "bytes": 2764,
+      "sha256": "4480766a25c9fe91",
+      "sockets": [
+        "Head_Socket",
+        "Back_Socket"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    },
+    {
+      "id": "weapon_dawnbreaker",
+      "category": "weapon",
+      "url": "/assets/models/weapon_dawnbreaker.glb",
+      "source": "offline_synthesized",
+      "bytes": 2756,
+      "sha256": "7b1e0ec2e7d82c00",
+      "sockets": [
+        "Blade_Tip",
+        "Enchant_Origin"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    },
+    {
+      "id": "weapon_aegis_shield",
+      "category": "weapon",
+      "url": "/assets/models/weapon_aegis_shield.glb",
+      "source": "offline_synthesized",
+      "bytes": 2760,
+      "sha256": "b3fb1e07ad8326f2",
+      "sockets": [
+        "Shield_Face"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    },
+    {
+      "id": "mount_warhorse",
+      "category": "mount",
+      "url": "/assets/models/mount_warhorse.glb",
+      "source": "offline_synthesized",
+      "bytes": 2740,
+      "sha256": "8a5aaca510f72560",
+      "sockets": [
+        "Saddle_Socket"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    },
+    {
+      "id": "tile_dungeon_stone",
+      "category": "tile",
+      "url": "/assets/models/tile_dungeon_stone.glb",
+      "source": "offline_synthesized",
+      "bytes": 2756,
+      "sha256": "1b146905af22b080",
+      "sockets": [
+        "Torch_Socket"
+      ],
+      "animations": [
+        "Idle"
+      ]
+    }
+  ],
+  "icons": [
+    {
+      "id": "class_dawnbringer",
+      "url": "/assets/icons/svg/class_dawnbringer.svg",
+      "source": "offline_synthesized",
+      "bytes": 425,
+      "sha256": "7af68bcfc115609c"
+    },
+    {
+      "id": "class_vanguard",
+      "url": "/assets/icons/svg/class_vanguard.svg",
+      "source": "offline_synthesized",
+      "bytes": 404,
+      "sha256": "8b7646a321066379"
+    },
+    {
+      "id": "class_cleric",
+      "url": "/assets/icons/svg/class_cleric.svg",
+      "source": "offline_synthesized",
+      "bytes": 387,
+      "sha256": "02d365110885f55a"
+    },
+    {
+      "id": "class_arcanist",
+      "url": "/assets/icons/svg/class_arcanist.svg",
+      "source": "offline_synthesized",
+      "bytes": 355,
+      "sha256": "2f8a7b5674e51c2d"
+    },
+    {
+      "id": "class_shadowblade",
+      "url": "/assets/icons/svg/class_shadowblade.svg",
+      "source": "offline_synthesized",
+      "bytes": 467,
+      "sha256": "e370b107179f9a14"
+    },
+    {
+      "id": "class_wildstalker",
+      "url": "/assets/icons/svg/class_wildstalker.svg",
+      "source": "offline_synthesized",
+      "bytes": 444,
+      "sha256": "41c4afea3d94a457"
+    },
+    {
+      "id": "skill_crusader_strike",
+      "url": "/assets/icons/svg/skill_crusader_strike.svg",
+      "source": "offline_synthesized",
+      "bytes": 341,
+      "sha256": "a5e69bc7b1fcb946"
+    },
+    {
+      "id": "skill_consecration",
+      "url": "/assets/icons/svg/skill_consecration.svg",
+      "source": "offline_synthesized",
+      "bytes": 335,
+      "sha256": "d7f75a5d7dbb8357"
+    },
+    {
+      "id": "skill_divine_aegis",
+      "url": "/assets/icons/svg/skill_divine_aegis.svg",
+      "source": "offline_synthesized",
+      "bytes": 450,
+      "sha256": "c7e1480750474a58"
+    },
+    {
+      "id": "skill_shield_slam",
+      "url": "/assets/icons/svg/skill_shield_slam.svg",
+      "source": "offline_synthesized",
+      "bytes": 403,
+      "sha256": "a523ac706489b3f0"
+    },
+    {
+      "id": "skill_whirlwind",
+      "url": "/assets/icons/svg/skill_whirlwind.svg",
+      "source": "offline_synthesized",
+      "bytes": 497,
+      "sha256": "270726a43540027a"
+    },
+    {
+      "id": "skill_rallying_cry",
+      "url": "/assets/icons/svg/skill_rallying_cry.svg",
+      "source": "offline_synthesized",
+      "bytes": 382,
+      "sha256": "ca9187d67e43e2fc"
+    },
+    {
+      "id": "skill_flash_heal",
+      "url": "/assets/icons/svg/skill_flash_heal.svg",
+      "source": "offline_synthesized",
+      "bytes": 332,
+      "sha256": "d0e050a4dc0fa934"
+    },
+    {
+      "id": "skill_penance",
+      "url": "/assets/icons/svg/skill_penance.svg",
+      "source": "offline_synthesized",
+      "bytes": 307,
+      "sha256": "845d7f38ae932c68"
+    },
+    {
+      "id": "skill_void_meta",
+      "url": "/assets/icons/svg/skill_void_meta.svg",
+      "source": "offline_synthesized",
+      "bytes": 325,
+      "sha256": "d8e88ae72567a9c0"
+    },
+    {
+      "id": "skill_frostbolt",
+      "url": "/assets/icons/svg/skill_frostbolt.svg",
+      "source": "offline_synthesized",
+      "bytes": 316,
+      "sha256": "ab92f683ee53e3ea"
+    },
+    {
+      "id": "skill_pyroblast",
+      "url": "/assets/icons/svg/skill_pyroblast.svg",
+      "source": "offline_synthesized",
+      "bytes": 378,
+      "sha256": "8e7aa76e87daef7f"
+    },
+    {
+      "id": "skill_chrono_heal",
+      "url": "/assets/icons/svg/skill_chrono_heal.svg",
+      "source": "offline_synthesized",
+      "bytes": 417,
+      "sha256": "e189c2821ca23e4d"
+    },
+    {
+      "id": "skill_sinister_strike",
+      "url": "/assets/icons/svg/skill_sinister_strike.svg",
+      "source": "offline_synthesized",
+      "bytes": 294,
+      "sha256": "6ec76105d84ed0a8"
+    },
+    {
+      "id": "skill_shadowstep",
+      "url": "/assets/icons/svg/skill_shadowstep.svg",
+      "source": "offline_synthesized",
+      "bytes": 414,
+      "sha256": "33498fd349c54d38"
+    },
+    {
+      "id": "skill_blade_dance",
+      "url": "/assets/icons/svg/skill_blade_dance.svg",
+      "source": "offline_synthesized",
+      "bytes": 337,
+      "sha256": "0e8720da50e89084"
+    },
+    {
+      "id": "skill_aimed_shot",
+      "url": "/assets/icons/svg/skill_aimed_shot.svg",
+      "source": "offline_synthesized",
+      "bytes": 333,
+      "sha256": "7c07aff4e97ded1c"
+    },
+    {
+      "id": "skill_volley",
+      "url": "/assets/icons/svg/skill_volley.svg",
+      "source": "offline_synthesized",
+      "bytes": 386,
+      "sha256": "389adf2fdc245b30"
+    },
+    {
+      "id": "skill_alpha_bear",
+      "url": "/assets/icons/svg/skill_alpha_bear.svg",
+      "source": "offline_synthesized",
+      "bytes": 402,
+      "sha256": "3c0b0f9628db9deb"
+    },
+    {
+      "id": "gear_thunderblade",
+      "url": "/assets/icons/svg/gear_thunderblade.svg",
+      "source": "offline_synthesized",
+      "bytes": 389,
+      "sha256": "eb9f7be205920766"
+    },
+    {
+      "id": "gear_dawnbreaker_rw",
+      "url": "/assets/icons/svg/gear_dawnbreaker_rw.svg",
+      "source": "offline_synthesized",
+      "bytes": 347,
+      "sha256": "3bb927f758df2f2b"
+    },
+    {
+      "id": "gear_warhammer",
+      "url": "/assets/icons/svg/gear_warhammer.svg",
+      "source": "offline_synthesized",
+      "bytes": 334,
+      "sha256": "be9086d927958c6e"
+    },
+    {
+      "id": "gear_tower_shield",
+      "url": "/assets/icons/svg/gear_tower_shield.svg",
+      "source": "offline_synthesized",
+      "bytes": 403,
+      "sha256": "d981c922a401a68c"
+    },
+    {
+      "id": "gear_archmage_staff",
+      "url": "/assets/icons/svg/gear_archmage_staff.svg",
+      "source": "offline_synthesized",
+      "bytes": 360,
+      "sha256": "b0fe62b48370a562"
+    },
+    {
+      "id": "gear_shadow_dagger",
+      "url": "/assets/icons/svg/gear_shadow_dagger.svg",
+      "source": "offline_synthesized",
+      "bytes": 468,
+      "sha256": "77d52c056b4b156a"
+    },
+    {
+      "id": "gear_windrunner_bow",
+      "url": "/assets/icons/svg/gear_windrunner_bow.svg",
+      "source": "offline_synthesized",
+      "bytes": 446,
+      "sha256": "289770dfa1502e46"
+    },
+    {
+      "id": "gear_tier_helm",
+      "url": "/assets/icons/svg/gear_tier_helm.svg",
+      "source": "offline_synthesized",
+      "bytes": 408,
+      "sha256": "9543ef1f1db9620a"
+    },
+    {
+      "id": "gear_tier_chest",
+      "url": "/assets/icons/svg/gear_tier_chest.svg",
+      "source": "offline_synthesized",
+      "bytes": 330,
+      "sha256": "d2037e99c48a4db5"
+    },
+    {
+      "id": "gear_tier_hands",
+      "url": "/assets/icons/svg/gear_tier_hands.svg",
+      "source": "offline_synthesized",
+      "bytes": 401,
+      "sha256": "84c38d5374e75e6c"
+    },
+    {
+      "id": "gear_trinket_eye",
+      "url": "/assets/icons/svg/gear_trinket_eye.svg",
+      "source": "offline_synthesized",
+      "bytes": 461,
+      "sha256": "d28b016292b295b5"
+    },
+    {
+      "id": "gear_mount_drake",
+      "url": "/assets/icons/svg/gear_mount_drake.svg",
+      "source": "offline_synthesized",
+      "bytes": 335,
+      "sha256": "eca8490e05f94072"
+    },
+    {
+      "id": "rune_sol",
+      "url": "/assets/icons/svg/rune_sol.svg",
+      "source": "offline_synthesized",
+      "bytes": 322,
+      "sha256": "80c5d8f829388326"
+    },
+    {
+      "id": "rune_vex",
+      "url": "/assets/icons/svg/rune_vex.svg",
+      "source": "offline_synthesized",
+      "bytes": 340,
+      "sha256": "64408e88711aedf8"
+    },
+    {
+      "id": "rune_thul",
+      "url": "/assets/icons/svg/rune_thul.svg",
+      "source": "offline_synthesized",
+      "bytes": 359,
+      "sha256": "fa96ea1ca426e357"
+    },
+    {
+      "id": "rune_chain_fork",
+      "url": "/assets/icons/svg/rune_chain_fork.svg",
+      "source": "offline_synthesized",
+      "bytes": 280,
+      "sha256": "1f3d6b775f84aa23"
+    },
+    {
+      "id": "rune_execute",
+      "url": "/assets/icons/svg/rune_execute.svg",
+      "source": "offline_synthesized",
+      "bytes": 439,
+      "sha256": "1f5517ca324e4872"
+    },
+    {
+      "id": "rune_interrupt",
+      "url": "/assets/icons/svg/rune_interrupt.svg",
+      "source": "offline_synthesized",
+      "bytes": 389,
+      "sha256": "d5a1db99fd3c07d3"
+    },
+    {
+      "id": "rune_gravity_pull",
+      "url": "/assets/icons/svg/rune_gravity_pull.svg",
+      "source": "offline_synthesized",
+      "bytes": 549,
+      "sha256": "f2ca25549a4ca32e"
+    },
+    {
+      "id": "rune_crimson_leech",
+      "url": "/assets/icons/svg/rune_crimson_leech.svg",
+      "source": "offline_synthesized",
+      "bytes": 335,
+      "sha256": "25f57729abde5c27"
+    },
+    {
+      "id": "rune_echo_twin",
+      "url": "/assets/icons/svg/rune_echo_twin.svg",
+      "source": "offline_synthesized",
+      "bytes": 316,
+      "sha256": "6bc37580121d6799"
+    },
+    {
+      "id": "rune_overload_threat",
+      "url": "/assets/icons/svg/rune_overload_threat.svg",
+      "source": "offline_synthesized",
+      "bytes": 504,
+      "sha256": "506c7d23ef1fd507"
+    },
+    {
+      "id": "boss_deep_breath",
+      "url": "/assets/icons/svg/boss_deep_breath.svg",
+      "source": "offline_synthesized",
+      "bytes": 334,
+      "sha256": "511f5ba4dae2f363"
+    },
+    {
+      "id": "boss_tank_swap",
+      "url": "/assets/icons/svg/boss_tank_swap.svg",
+      "source": "offline_synthesized",
+      "bytes": 364,
+      "sha256": "5e436c54f1a25397"
+    },
+    {
+      "id": "boss_mass_res",
+      "url": "/assets/icons/svg/boss_mass_res.svg",
+      "source": "offline_synthesized",
+      "bytes": 596,
+      "sha256": "29fedc55a928a034"
+    },
+    {
+      "id": "boss_cataclysm",
+      "url": "/assets/icons/svg/boss_cataclysm.svg",
+      "source": "offline_synthesized",
+      "bytes": 325,
+      "sha256": "db75c184247ed2a3"
+    },
+    {
+      "id": "engraving_chronomancer",
+      "url": "/assets/icons/svg/engraving_chronomancer.svg",
+      "source": "offline_synthesized",
+      "bytes": 422,
+      "sha256": "9315c8522ec4492c"
+    },
+    {
+      "id": "engraving_flesh_wound",
+      "url": "/assets/icons/svg/engraving_flesh_wound.svg",
+      "source": "offline_synthesized",
+      "bytes": 341,
+      "sha256": "085bd53f4a94dd7e"
+    },
+    {
+      "id": "misc_auction_gold",
+      "url": "/assets/icons/svg/misc_auction_gold.svg",
+      "source": "offline_synthesized",
+      "bytes": 563,
+      "sha256": "1c3a1c15504be100"
+    },
+    {
+      "id": "misc_mythic_keystone",
+      "url": "/assets/icons/svg/misc_mythic_keystone.svg",
+      "source": "offline_synthesized",
+      "bytes": 528,
+      "sha256": "bb796a06dca7fce0"
+    }
+  ],
+  "summary": {
+    "totalModels": 12,
+    "remoteModels": 0,
+    "synthesizedModels": 12,
+    "totalIcons": 54,
+    "remoteIcons": 0,
+    "synthesizedIcons": 54
+  }
+}
