@@ -57,7 +57,7 @@ import { renderBridge, useGameStore } from '../store/useGameStore';
 import { ActionBar10Slot } from './ActionBar10Slot';
 import { CampRespiteOverlay } from './CampRespitePanel';
 import { DamageMeterWidget } from './DamageMeterWidget';
-import { DBMAlertOverlay } from './DBMAlertOverlay';
+import { DBMAlertOverlay, EmergencyReactionDock } from './DBMAlertOverlay';
 import { FellowRealmChatWidget } from './FellowRealmChatWidget';
 import { PartyUnitFrames } from './PartyUnitFrames';
 import { PlayabilityHudStrip } from './PlayabilityHudStrip';
@@ -657,14 +657,14 @@ export const HUDLayout: React.FC = () => {
                 return (
                   <div
                     data-testid="readiness-advisor-bubble"
-                    className="pointer-events-auto mmo-panel rounded px-2.5 py-1.5 border-[#f5c542]/70 bg-[#1a150b]/92 flex items-center gap-2 max-w-[260px] shadow-[0_0_16px_rgba(245,197,66,0.25)]"
+                    className="pointer-events-auto mmo-panel rounded px-2.5 py-1.5 border-[#f5c542]/70 bg-[#1a150b]/94 flex items-center gap-2 max-w-[304px] shadow-[0_0_16px_rgba(245,197,66,0.25)]"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-[#ffd86b] shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[10px] font-bold text-[#ffe492] truncate">
+                    <div className="min-w-0 flex-1 leading-tight">
+                      <div className="text-[10px] font-bold text-[#ffe492]">
                         {lang === 'zh' ? readiness.headlineZh : readiness.headlineEn}
                       </div>
-                      <div className="text-[9px] text-[#c7bfa8] truncate">
+                      <div className="text-[9px] text-[#c7bfa8]">
                         {lang === 'zh' ? readiness.detailZh : readiness.detailEn}
                       </div>
                     </div>
@@ -771,7 +771,7 @@ export const HUDLayout: React.FC = () => {
                           </span>
                           <span>
                             {isStaggered
-                              ? `${(staggeredTicks / 10).toFixed(1)}s`
+                              ? `${(staggeredTicks / 10).toFixed(1)}${lang === 'zh' ? '秒' : 's'}`
                               : `${Math.round(curStagger)}/${Math.round(maxStg)}`}
                           </span>
                         </div>
@@ -1123,7 +1123,7 @@ export const HUDLayout: React.FC = () => {
                     title={localizeFlask(lang, b.flaskId).name}
                     className="px-1 py-0.5 rounded bg-[#142538] border border-[#38bdf8]/50 text-[9px] font-mono-nums text-[#bae6fd] font-bold"
                   >
-                    ✦{Math.max(1, Math.ceil(b.remainingTicks / 600))}m
+                    ✦{Math.max(1, Math.ceil(b.remainingTicks / 600))}{lang === 'zh' ? '分' : 'm'}
                   </span>
                 ))}
               </div>
@@ -1196,30 +1196,38 @@ export const HUDLayout: React.FC = () => {
               const firstClears = snapshot.dungeonClearsById[linkedDungeon.id] ?? 0;
               const petStage = snapshot.mountsAndPets?.pet?.stage ?? 1;
               const petLevel = snapshot.mountsAndPets?.pet?.level ?? 1;
+              const mcLv = mc?.level ?? 1;
+              const warRigTier = Math.max(1, ...Object.values(snapshot.warRig?.upgrades ?? {}));
               const hook =
-                killsRemaining > 0
+                warRigTier < 2 && mcLv >= 4 && mcLv < 6
                   ? {
-                      textZh: `再斩 ${killsRemaining} 怪开启【${localizeDungeon(lang, linkedDungeon.id).name}】必掉紫装！`,
-                      textEn: `${killsRemaining} kills to unlock [${localizeDungeon(lang, linkedDungeon.id).name}]`,
-                      targetModal: 'MAP' as const,
+                      textZh: `再升 ${6 - mcLv} 级升级【二阶蒸汽战车】火炮碾压全场！`,
+                      textEn: `${6 - mcLv} levels to upgrade [Tier 2 Steam War-Rig]!`,
+                      targetModal: 'WAR_RIG_GARAGE' as const,
                     }
-                  : firstClears === 0
+                  : killsRemaining > 0
                     ? {
-                        textZh: `首通【${localizeDungeon(lang, linkedDungeon.id).name}】必爆橙武碎片与紫装！`,
-                        textEn: `First Clear [${localizeDungeon(lang, linkedDungeon.id).name}] guarantees Epic+Shards!`,
+                        textZh: `再斩 ${killsRemaining} 怪开启【${localizeDungeon(lang, linkedDungeon.id).name}】必掉紫装！`,
+                        textEn: `${killsRemaining} kills to unlock [${localizeDungeon(lang, linkedDungeon.id).name}]`,
                         targetModal: 'MAP' as const,
                       }
-                    : petStage < 2
+                    : firstClears === 0
                       ? {
-                          textZh: `战宠再升 ${Math.max(1, 5 - petLevel)} 级进化【二阶巨狼】外观霸气翻倍！`,
-                          textEn: `Pet ${Math.max(1, 5 - petLevel)} levels to Stage 2 Evolution!`,
-                          targetModal: 'STABLES_PETS' as const,
+                          textZh: `首通【${localizeDungeon(lang, linkedDungeon.id).name}】必爆橙武碎片与紫装！`,
+                          textEn: `First Clear [${localizeDungeon(lang, linkedDungeon.id).name}] guarantees Epic+Shards!`,
+                          targetModal: 'MAP' as const,
                         }
-                      : {
-                          textZh: `前往车库升级【蒸汽战车】炮塔与撞角，碾压史诗秘境！`,
-                          textEn: `Upgrade War-Rig Turrets & Plow for Mythic+!`,
-                          targetModal: 'WAR_RIG_GARAGE' as const,
-                        };
+                      : petStage < 2
+                        ? {
+                            textZh: `战宠再升 ${Math.max(1, 5 - petLevel)} 级进化【二阶巨狼】外观霸气翻倍！`,
+                            textEn: `Pet ${Math.max(1, 5 - petLevel)} levels to Stage 2 Evolution!`,
+                            targetModal: 'STABLES_PETS' as const,
+                          }
+                        : {
+                            textZh: `前往车库升级【蒸汽战车】炮塔与撞角，碾压史诗秘境！`,
+                            textEn: `Upgrade War-Rig Turrets & Plow for Mythic+!`,
+                            targetModal: 'WAR_RIG_GARAGE' as const,
+                          };
               return (
                 <button
                   type="button"
@@ -1229,10 +1237,10 @@ export const HUDLayout: React.FC = () => {
                     e.currentTarget.blur();
                     setActiveModal(hook.targetModal);
                   }}
-                  className="pointer-events-auto mmo-panel-subtle rounded px-2 py-1 border border-[#f5c542]/50 hover:border-[#fef08a] flex items-center gap-1.5 text-left max-w-[238px] cursor-pointer transition-colors"
+                  className="pointer-events-auto mmo-panel-subtle rounded px-2.5 py-1.5 border border-[#f5c542]/60 hover:border-[#fef08a] flex items-start gap-1.5 text-left w-[248px] cursor-pointer transition-colors shadow-[0_0_14px_rgba(245,197,66,0.18)]"
                 >
-                  <Sparkles className="w-3 h-3 text-[#fde047] shrink-0" />
-                  <span className="text-[9.5px] font-semibold text-[#fef08a] truncate">
+                  <Sparkles className="w-3.5 h-3.5 text-[#fde047] shrink-0 mt-0.5" />
+                  <span className="text-[10px] font-semibold text-[#fef08a] leading-snug">
                     {lang === 'zh' ? hook.textZh : hook.textEn}
                   </span>
                 </button>
@@ -1288,7 +1296,7 @@ export const HUDLayout: React.FC = () => {
                 <span className="text-[10px] font-mono-nums text-[#93c5fd]">
                   {snapshot.resurrectCountdownTicks > 0
                     ? lang === 'zh'
-                      ? `全队灵魂重整倒计时 ${(snapshot.resurrectCountdownTicks / 10).toFixed(1)}s`
+                      ? `全队灵魂重整倒计时 ${(snapshot.resurrectCountdownTicks / 10).toFixed(1)}秒`
                       : `Auto Party Regroup in ${(snapshot.resurrectCountdownTicks / 10).toFixed(1)}s`
                     : healerAlive
                     ? lang === 'zh'
@@ -1408,8 +1416,11 @@ export const HUDLayout: React.FC = () => {
           {/* Bottom-Left 5-Man Party Raid Frames */}
           <PartyUnitFrames />
 
-          {/* Bottom-Center Classic Warcraft Gryphon Iconic Action Bar */}
-          <ActionBar10Slot />
+          {/* Bottom-Center Lower Tactical Reaction Buttons + Classic Warcraft Gryphon Action Bar */}
+          <div className="flex flex-col items-center">
+            <EmergencyReactionDock />
+            <ActionBar10Slot />
+          </div>
 
           {/* Bottom-Right Authentic 8x2 Forged-Bronze WoW Iconic Micro-Menu */}
           <nav

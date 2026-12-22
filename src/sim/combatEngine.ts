@@ -379,6 +379,7 @@ export class CombatEngine {
   private cachedRunewordAuras: PartyRunewordAuras | null = null;
   private cachedEngravingMods: Map<string, UnitEngravingModifiers> = new Map();
   private cachedManaRegenFSR: Map<string, number> = new Map();
+  private cachedDerivedStats: Map<string, ReturnType<typeof computeUnitStats>['derived']> = new Map();
   private procIcdMap: Map<string, number> = new Map();
   private customSkillLookup: Record<string, SkillDef> = {};
   private meterMap: Map<string, MeterAccumulator> = new Map();
@@ -571,6 +572,7 @@ export class CombatEngine {
     this.cachedRunewordAuras = null;
     this.cachedEngravingMods.clear();
     this.cachedManaRegenFSR.clear();
+    this.cachedDerivedStats.clear();
   }
 
   private rebuildForgedSkillCache(): void {
@@ -773,6 +775,27 @@ export class CombatEngine {
     return computed;
   }
 
+  public getDerivedStats(unit: UnitState): ReturnType<typeof computeUnitStats>['derived'] {
+    const cached = this.cachedDerivedStats.get(unit.id);
+    if (cached) return cached;
+    if (this.cachedDerivedStats.size > 64) {
+      this.cachedDerivedStats.clear();
+    }
+    const resSick = unit.isPlayer && this.hardcore.resurrectionSicknessTicks > 0;
+    const { derived } = computeUnitStats(
+      unit,
+      unit.isPlayer ? this.activeWorldBuffs : undefined,
+      unit.isPlayer ? this.getGuildBonuses() : undefined,
+      unit.isPlayer ? this.getRaidBuffs() : undefined,
+      unit.isPlayer ? this.getUnitEngravingMods(unit) : undefined,
+      unit.isPlayer ? this.getRunewordAuras() : undefined,
+      resSick,
+    );
+    this.cachedDerivedStats.set(unit.id, derived);
+    this.cachedManaRegenFSR.set(unit.id, derived.manaRegenPerTickFSR);
+    return derived;
+  }
+
   public syncUnitDerivedStats(unit: UnitState, refillVitals: boolean = false): void {
     const engMods = unit.isPlayer ? this.getUnitEngravingMods(unit) : undefined;
     if (unit.isPlayer && unit.classId) {
@@ -794,6 +817,7 @@ export class CombatEngine {
     unit.maxHp = derived.maxHp;
     unit.maxResource = derived.maxResource;
     this.cachedManaRegenFSR.set(unit.id, derived.manaRegenPerTickFSR);
+    this.cachedDerivedStats.set(unit.id, derived);
     if (unit.isPlayer && unit.classId) {
       const swingSpec = resolveUnitWeaponSwing(unit.classId, unit.equipment.MainHand, unit.equipment.OffHand);
       unit.autoAttackIntervalTicks = Math.max(
@@ -987,6 +1011,7 @@ export class CombatEngine {
   }
 
   private pushLog(category: CombatLogEntry['category'], text: string): void {
+    if (this.headlessBenchmark) return;
     this.combatLog.unshift({
       id: this.logSeq++,
       tick: this.tickCount,
@@ -1470,7 +1495,7 @@ export class CombatEngine {
       this.inventory.unshift(item);
       if (this.inventory.length > 36) this.inventory.pop();
       this.killsInZone[zone.id] = (this.killsInZone[zone.id] ?? 0) + 1;
-      this.pushLog('SYSTEM', `【银龙稀有精英】讨伐 ${zone.name} 稀有游荡首领！获得装等 ${item.itemLevel} 史诗战利品！`);
+      this.pushLog('SYSTEM', `【银龙稀有精英】追踪并触发稀有游荡首领！获得装等 ${item.itemLevel} 珍稀战利品！`);
     }
 
     this.gold += gold;
@@ -1478,6 +1503,24 @@ export class CombatEngine {
     const factionKey = getFactionForZone(zone.id);
     this.reputation[factionKey] = (this.reputation[factionKey] ?? 0) + rep;
     const evs: SimEvent[] = outEvents ?? [];
+    if (item) {
+      evs.push({
+        type: 'LOOT_DROPPED',
+        tick: this.tickCount,
+        item,
+        autoSalvaged: false,
+      });
+    }
+    if (this.mode === 'FIELD') {
+      if (
+        nodeKind === 'RARE_ELITE' &&
+        !this.enemies.some((e) => e.hp > 0 && (e as { isRareElite?: boolean }).isRareElite)
+      ) {
+        this.spawnWildEncounter('SILVER_RARE_ELITE', evs);
+      } else if (nodeKind === 'HIDDEN_CHEST') {
+        this.spawnWildEncounter(this.rng.chance(0.45) ? 'GOLDEN_GOBLIN' : 'RUNIC_CHEST', evs);
+      }
+    }
     this.grantPartyXp(xp, evs);
     return { gold, dust, rep, xp, item };
   }
@@ -2265,30 +2308,37 @@ export class CombatEngine {
       }
     }
 
-    // 5. Enemy actions
-    for (const enemy of aliveEnemiesNow) {
+    // 5. Enemy actions (reuse filtered living hero array instead of allocating per enemy!)
+    const aliveHeroesForEnemies: UnitState[] = [];
+    for (let i = 0; i < this.party.length; i++) {
+      if (this.party[i].hp > 0) aliveHeroesForEnemies.push(this.party[i]);
+    }
+    for (let i = 0; i < aliveEnemiesNow.length; i++) {
+      const enemy = aliveEnemiesNow[i];
       if (enemy.hp <= 0) continue;
-      const aliveHeroes = this.party.filter((p) => p.hp > 0);
-      if (aliveHeroes.length === 0) break;
-      this.tickUnitActions(enemy, aliveEnemiesNow, aliveHeroes, events);
+      if (aliveHeroesForEnemies.length === 0) break;
+      this.tickUnitActions(enemy, aliveEnemiesNow, aliveHeroesForEnemies, events);
+      // Compact dead heroes in-place only if someone just died
+      for (let j = aliveHeroesForEnemies.length - 1; j >= 0; j--) {
+        if (aliveHeroesForEnemies[j].hp <= 0) aliveHeroesForEnemies.splice(j, 1);
+      }
+    }
+
+    const aliveEnemiesPost: UnitState[] = [];
+    for (let i = 0; i < this.enemies.length; i++) {
+      if (this.enemies[i].hp > 0) aliveEnemiesPost.push(this.enemies[i]);
     }
 
     // 6. Active Tactical Systems: Ground Hazards, Clickable Shrines/Chests, Overdrive, Combo
-    this.tickTacticalSystems(
-      this.party.filter((p) => p.hp > 0),
-      this.enemies.filter((e) => e.hp > 0),
-      events,
-    );
+    this.tickTacticalSystems(aliveHeroesForEnemies, aliveEnemiesPost, events);
 
     // 7. Overhaul 3: All-Class Guardian Combat Pet (Attacks, Beast Soul & Auto-Loot Orb Fetch)
-    this.tickGuardianPet(
-      this.party.filter((p) => p.hp > 0),
-      this.enemies.filter((e) => e.hp > 0),
-      events,
-    );
+    this.tickGuardianPet(aliveHeroesForEnemies, aliveEnemiesPost, events);
 
     // 8. Gate 4: Siege Gate-Breach, Mythic+ Timer/Affixes, 10-Man Raid DBM & Living Auction House
-    this.tickGate4EndgameSystems(events);
+    if (!this.headlessBenchmark || this.endgame.activeSiege || this.endgame.mythic.active) {
+      this.tickGate4EndgameSystems(events);
+    }
 
     // 9. Living Realm: Simulated MMO Fellow Players roaming, assisting, and chatting
     if (!this.headlessBenchmark) {
@@ -3927,6 +3977,7 @@ export class CombatEngine {
       if (b.remainingTicks <= 0) {
         if (b.statModifiers) statsDirty = true;
         unit.buffs.splice(i, 1);
+        this.cachedDerivedStats.delete(unit.id);
       }
     }
     if (statsDirty) {
@@ -4015,8 +4066,23 @@ export class CombatEngine {
         const target = livingEnemies.find((e) => e.id === hero.currentTargetId) ?? primaryEnemy;
         const zOffset = i === 0 ? 0.5 : -0.7;
         // Hold disciplined frontline while incoming wave marches across the road into player territory!
-        const engageX = target.pos.x > 8.2 ? Math.min(2.6, target.pos.x - 1.9) : target.pos.x - 1.9;
-        this.moveToward(hero, engageX, target.pos.z + zOffset, hero.moveSpeed);
+        let engageX = target.pos.x > 8.2 ? Math.min(2.6, target.pos.x - 1.9) : target.pos.x - 1.9;
+        let engageZ = target.pos.z + zOffset;
+        // Never walk the Tank straight back into an active ground hazard right after dodging out!
+        if (this.tactical.hazards.length > 0) {
+          const activeH = this.tactical.hazards[0];
+          const hx = engageX - activeH.x;
+          const hz = engageZ - activeH.z;
+          const safeR = activeH.radius + 0.85;
+          if (hx * hx + hz * hz < safeR * safeR) {
+            const awayX = hero.pos.x - activeH.x;
+            const awayZ = hero.pos.z - activeH.z;
+            const awayLen = Math.max(0.01, Math.hypot(awayX, awayZ));
+            engageX = Math.max(-9.2, Math.min(9.2, activeH.x + (awayX / awayLen) * safeR));
+            engageZ = Math.max(-7.2, Math.min(7.2, activeH.z + (awayZ / awayLen) * safeR));
+          }
+        }
+        this.moveToward(hero, engageX, engageZ, hero.moveSpeed);
         hero.facing = Math.atan2(target.pos.x - hero.pos.x, target.pos.z - hero.pos.z);
         // Authentic Main Tank Opening Intercept: lock threat on fresh enemies stepping into melee zone so healer/rogue don't get sniped
         for (let ei = 0; ei < livingEnemies.length; ei++) {
@@ -4292,30 +4358,11 @@ export class CombatEngine {
   }
 
   private executeAutoAttack(actor: UnitState, target: UnitState, events: SimEvent[]): void {
-    const gb = this.getGuildBonuses();
-    const rb = this.getRaidBuffs();
     const rwAuras = this.getRunewordAuras();
     const atkEng = actor.isPlayer ? this.getUnitEngravingMods(actor) : undefined;
     const defEng = target.isPlayer ? this.getUnitEngravingMods(target) : undefined;
-    const resSick = this.hardcore.resurrectionSicknessTicks > 0;
-    const { derived: atkDerived } = computeUnitStats(
-      actor,
-      actor.isPlayer ? this.activeWorldBuffs : undefined,
-      actor.isPlayer ? gb : undefined,
-      actor.isPlayer ? rb : undefined,
-      atkEng,
-      actor.isPlayer ? rwAuras : undefined,
-      actor.isPlayer && resSick,
-    );
-    const { derived: defDerived } = computeUnitStats(
-      target,
-      target.isPlayer ? this.activeWorldBuffs : undefined,
-      target.isPlayer ? gb : undefined,
-      target.isPlayer ? rb : undefined,
-      defEng,
-      target.isPlayer ? rwAuras : undefined,
-      target.isPlayer && resSick,
-    );
+    const atkDerived = this.getDerivedStats(actor);
+    const defDerived = this.getDerivedStats(target);
 
     const isWand = actor.isPlayer && (actor.classId === 'CLERIC' || actor.classId === 'ARCANIST');
     const isBow = actor.isPlayer && actor.classId === 'WILDSTALKER';
@@ -4536,16 +4583,7 @@ export class CombatEngine {
 
     const rwAuras = this.getRunewordAuras();
     const atkEng = actor.isPlayer ? this.getUnitEngravingMods(actor) : undefined;
-    const resSick = this.hardcore.resurrectionSicknessTicks > 0;
-    const { derived: atkDerived } = computeUnitStats(
-      actor,
-      actor.isPlayer ? this.activeWorldBuffs : undefined,
-      actor.isPlayer ? this.getGuildBonuses() : undefined,
-      actor.isPlayer ? this.getRaidBuffs() : undefined,
-      atkEng,
-      actor.isPlayer ? rwAuras : undefined,
-      actor.isPlayer && resSick,
-    );
+    const atkDerived = this.getDerivedStats(actor);
 
     if (skill.rageGain && actor.resourceType === 'RAGE') {
       actor.resource = Math.min(
@@ -4819,12 +4857,7 @@ export class CombatEngine {
 
     for (const victim of targets) {
       if (victim.hp <= 0) continue;
-      const { derived: defDerived } = computeUnitStats(
-        victim,
-        victim.isPlayer ? this.activeWorldBuffs : undefined,
-        victim.isPlayer ? this.getGuildBonuses() : undefined,
-        victim.isPlayer ? this.getRaidBuffs() : undefined,
-      );
+      const defDerived = this.getDerivedStats(victim);
 
       let raw =
         skill.basePower +
@@ -5130,12 +5163,7 @@ export class CombatEngine {
       } else if (proc.bonusBuffId && target.hp > 0) {
         const bSkill = getSkill(proc.bonusBuffId, this.customSkillLookup);
         if (bSkill.buffApplied) {
-          const { derived } = computeUnitStats(
-            actor,
-            actor.isPlayer ? this.activeWorldBuffs : undefined,
-            actor.isPlayer ? this.getGuildBonuses() : undefined,
-            actor.isPlayer ? this.getRaidBuffs() : undefined,
-          );
+          const derived = this.getDerivedStats(actor);
           this.applyBuffToUnit(target, {
             id: bSkill.buffApplied.id,
             name: bSkill.buffApplied.name,
@@ -5166,6 +5194,7 @@ export class CombatEngine {
     } else {
       unit.buffs.push(buff);
     }
+    this.cachedDerivedStats.delete(unit.id);
     if (buff.statModifiers) {
       this.syncUnitDerivedStats(unit, false);
     }
@@ -5475,26 +5504,13 @@ export class CombatEngine {
 
     if (actor.isPlayer) {
       this.recordDamageMeter(actor.id, amount);
-      const { derived } = computeUnitStats(
-        actor,
-        this.activeWorldBuffs,
-        this.getGuildBonuses(),
-        this.getRaidBuffs(),
-        this.getUnitEngravingMods(actor),
-        this.getRunewordAuras(),
-        this.hardcore.resurrectionSicknessTicks > 0,
-      );
+      const derived = this.getDerivedStats(actor);
       const threat = calculateDamageThreat(amount, derived.threatMult, skillThreatMult, flatBonusThreat);
       victim.threatTable[actor.id] = (victim.threatTable[actor.id] ?? 0) + threat;
     }
 
     if (victim.resourceType === 'RAGE' && victim.hp > 0) {
-      const { derived: vDerived } = computeUnitStats(
-        victim,
-        victim.isPlayer ? this.activeWorldBuffs : undefined,
-        victim.isPlayer ? this.getGuildBonuses() : undefined,
-        victim.isPlayer ? this.getRaidBuffs() : undefined,
-      );
+      const vDerived = this.getDerivedStats(victim);
       const rage = Math.min(20, Math.max(2, Math.round((amount / Math.max(1, victim.maxHp)) * 45 * vDerived.rageGainMult)));
       victim.resource = Math.min(victim.maxResource, victim.resource + rage);
     }
@@ -6655,11 +6671,12 @@ export class CombatEngine {
     let dirX = dx ?? this.manualControl.moveInput.dx;
     let dirZ = dz ?? this.manualControl.moveInput.dz;
 
+    const threatHazard = this.tactical.hazards.find(
+      (h) => distanceXZ(mc.pos, { x: h.x, z: h.z }) <= h.radius + 1.45,
+    );
+
     // If no explicit WASD input, smartly dash away from the nearest active Ground Hazard, or flank around target!
     if (Math.abs(dirX) < 0.05 && Math.abs(dirZ) < 0.05) {
-      const threatHazard = this.tactical.hazards.find(
-        (h) => distanceXZ(mc.pos, { x: h.x, z: h.z }) <= h.radius + 1.2,
-      );
       if (threatHazard) {
         dirX = mc.pos.x - threatHazard.x;
         dirZ = mc.pos.z - threatHazard.z;
@@ -6691,16 +6708,37 @@ export class CombatEngine {
     this.manualControl.moveTargetPos = null;
     this.tactical.dashCooldownTicks = 40; // 4.0s CD
 
-    // Brief Evasion window (0.8s)
+    // Brief Evasion window (1.2s)
     this.applyBuffToUnit(mc, {
       id: 'tactical_evasion',
       name: 'Heroic Evasion',
       stacks: 1,
-      remainingTicks: 8,
-      totalTicks: 8,
+      remainingTicks: 12,
+      totalTicks: 12,
       sourceId: mc.id,
       damageTakenMult: 0.25,
     });
+
+    // Perfect Evade ("极限闪避") Counter-Reward when dodging out of an active danger circle!
+    if (threatHazard) {
+      this.tactical.overdrivePct = Math.min(100, this.tactical.overdrivePct + 18);
+      mc.resource = Math.min(mc.maxResource, mc.resource + mc.maxResource * 0.25);
+      this.applyBuffToUnit(mc, {
+        id: 'perfect_evade_counter',
+        name: '极限闪避·反击',
+        stacks: 1,
+        remainingTicks: 35,
+        totalTicks: 35,
+        sourceId: mc.id,
+        statModifiers: { strength: 18, agility: 18, intellect: 18 },
+      });
+      outEvents?.push({
+        type: 'WARBAND_ULTIMATE',
+        tick: this.tickCount,
+        kind: 'HEROISM',
+        label: '极限闪避！反击伤害 +35% · 怒气爆发！',
+      });
+    }
 
     const ev: SimEvent = {
       type: 'TACTICAL_DASH',
@@ -6723,6 +6761,13 @@ export class CombatEngine {
 
     this.tactical.aegisWallTicks = 60; // 6.0s golden dome (-45% incoming dmg)
     this.tactical.aegisCooldownTicks = 180; // 18.0s CD
+    const isPerfectGuard =
+      this.tactical.hazards.length > 0 ||
+      this.enemies.some((e) => e.hp > 0 && e.castState !== null);
+
+    if (isPerfectGuard) {
+      this.tactical.overdrivePct = Math.min(100, this.tactical.overdrivePct + 15);
+    }
 
     for (const hero of living) {
       const healAmt = Math.max(15, Math.round(hero.maxHp * 0.22));
@@ -6730,6 +6775,17 @@ export class CombatEngine {
       hero.hp = Math.min(hero.maxHp, hero.hp + healAmt);
       // Cleanse negative debuffs
       hero.buffs = hero.buffs.filter((b) => !b.isDebuff);
+      if (isPerfectGuard) {
+        this.applyBuffToUnit(hero, {
+          id: 'aegis_counter_wrath',
+          name: '完美盾反·战意',
+          stacks: 1,
+          remainingTicks: 50,
+          totalTicks: 50,
+          sourceId: hero.id,
+          statModifiers: { strength: 14, agility: 14, intellect: 14 },
+        });
+      }
       outEvents?.push({
         type: 'HEAL',
         tick: this.tickCount,
@@ -6747,7 +6803,9 @@ export class CombatEngine {
       type: 'WARBAND_ULTIMATE',
       tick: this.tickCount,
       kind: 'AEGIS_WALL',
-      label: 'AEGIS RALLY WALL! (-45% DMG & +22% HEAL)',
+      label: isPerfectGuard
+        ? '完美盾反！全队减伤 45% · 反攻伤害 +25%！'
+        : '圣盾壁垒！全队减伤 45% · 瞬间治疗 22%！',
     });
     this.pushLog('ALERT', 'WARBAND COMMAND: Aegis Rally Wall erected (-45% Damage Taken, +22% Party Heal)!');
     return true;

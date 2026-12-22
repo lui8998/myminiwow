@@ -23,7 +23,13 @@ import { useGameStore } from '../store/useGameStore';
  * - Active Mythic+ Keystone Timer, Affixes & Death Penalty counter
  * - 10-Man Raid Phase, Enrage Timer & DBM Countdown Bars / Urgent Banners
  */
-export const DBMAlertOverlay: React.FC = () => {
+/**
+ * Lower-Center Prominent Tactical Reaction Dock (sits right above the bottom action bar so it
+ * NEVER blocks the central 3D battlefield or Main Tank's orange 大饼 raid marker!):
+ * - [Shift] Evade / [Q] Aegis Wall when a ground hazard telegraph is active
+ * - [Interrupt] Snap Kick button when a mob casts an interruptible spell
+ */
+export const EmergencyReactionDock: React.FC = () => {
   const snapshot = useGameStore((s) => s.snapshot);
   const lang = useGameStore((s) => s.lang);
   const hudCollapsed = useGameStore((s) => s.hudCollapsed);
@@ -41,19 +47,13 @@ export const DBMAlertOverlay: React.FC = () => {
 
   if (!snapshot || hudCollapsed) return null;
 
-  const { activeSiege: siege, mythic, raid } = snapshot.endgame;
-  const hasSiege = Boolean(siege && !siege.completed && !siege.failed);
-  const hasMythic = Boolean(mythic.active);
-  const hasRaid = Boolean(raid.isTenManRaidActive);
-  const auxWingDps = raid.auxiliaryWing.reduce((s, m) => s + m.dpsContribution, 0);
-
   const activeHazard = snapshot.tactical?.hazards?.[0] ?? null;
   const interruptibleMob =
     snapshot.enemies.find(
       (e) => e.hp > 0 && !e.isBoss && e.castState !== null && e.castState.interruptible,
     ) ?? null;
 
-  if (!hasSiege && !hasMythic && !hasRaid && !activeHazard && !interruptibleMob) return null;
+  if (!activeHazard && !interruptibleMob) return null;
 
   const dashReady = (snapshot.tactical?.dashCooldownTicks ?? 0) <= 0;
   const aegisReady = (snapshot.tactical?.aegisCooldownTicks ?? 0) <= 0;
@@ -66,28 +66,29 @@ export const DBMAlertOverlay: React.FC = () => {
 
   const hazardSec = activeHazard ? activeHazard.remainingTicks / 10 : 99;
   const hazardUrgent = hazardSec < 2.0;
-  const interruptSec = interruptibleMob?.castState ? interruptibleMob.castState.remainingTicks / 10 : 99;
+  const interruptSec = interruptibleMob?.castState
+    ? interruptibleMob.castState.remainingTicks / 10
+    : 99;
   const interruptUrgent = interruptSec < 2.0;
 
   return (
     <div
-      data-testid="dbm-endgame-overlay"
-      className="flex flex-col items-center gap-1.5 pointer-events-none w-full max-w-[520px]"
+      data-testid="emergency-reaction-dock"
+      className="flex flex-col items-center gap-1.5 pointer-events-none mb-1.5"
     >
-      {/* Prominent Ornate Heartbeat Emergency Reaction Medallions (Ground Hazard) */}
       {activeHazard && (
         <div
           data-testid="tactical-hazard-alert"
-          className={`mmo-panel relative overflow-hidden rounded-md px-4 py-2 border-2 border-[#ef4444] shadow-[0_0_28px_rgba(239,68,68,0.5)] flex items-center gap-3 pointer-events-auto ${
+          className={`mmo-panel relative overflow-hidden rounded-md px-4 py-2 border-2 border-[#ef4444] shadow-[0_0_30px_rgba(239,68,68,0.58)] flex items-center gap-3 pointer-events-auto ${
             hazardUrgent ? 'mmo-heartbeat-urgent' : ''
           }`}
           style={{
-            background: 'linear-gradient(180deg, rgba(64,14,18,0.97) 0%, rgba(28,8,10,0.98) 100%)',
+            background:
+              'linear-gradient(180deg, rgba(68,14,18,0.97) 0%, rgba(28,8,10,0.98) 100%)',
           }}
         >
-          {/* Live Hazard Detonation Countdown Bar */}
           <div
-            className="absolute bottom-0 left-0 h-1 bg-gradient-to-r from-[#facc15] via-[#f97316] to-[#ef4444] transition-all duration-100"
+            className="absolute bottom-0 left-0 h-1.5 bg-gradient-to-r from-[#facc15] via-[#f97316] to-[#ef4444] transition-all duration-100"
             style={{
               width: `${Math.max(4, Math.min(100, (activeHazard.remainingTicks / Math.max(1, activeHazard.totalTicks)) * 100)).toFixed(1)}%`,
             }}
@@ -103,7 +104,7 @@ export const DBMAlertOverlay: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               tabIndex={-1}
@@ -115,7 +116,7 @@ export const DBMAlertOverlay: React.FC = () => {
                 spatialAudio.playSpellImpact('ARCANE', 0);
                 triggerTacticalDash();
               }}
-              className={`mmo-slot-bevel px-4 py-1.5 rounded bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#0369a1] hover:brightness-115 disabled:opacity-45 border-2 border-[#e0f2fe] text-white text-[13px] font-display font-black tracking-wide flex items-center gap-1.5 cursor-pointer shadow-[0_0_16px_rgba(56,189,248,0.55)] transition-transform active:scale-95 ${
+              className={`mmo-slot-bevel px-4 py-2 rounded bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#0369a1] hover:brightness-115 disabled:opacity-45 border-2 border-[#e0f2fe] text-white text-[14px] font-display font-black tracking-wide flex items-center gap-1.5 cursor-pointer shadow-[0_0_18px_rgba(56,189,248,0.65)] transition-transform active:scale-95 ${
                 flashBtn === 'DASH' ? 'mmo-press-flash' : ''
               }`}
             >
@@ -133,7 +134,7 @@ export const DBMAlertOverlay: React.FC = () => {
                 spatialAudio.playShieldBlock(0);
                 triggerAegisWall();
               }}
-              className={`mmo-slot-bevel px-4 py-1.5 rounded bg-gradient-to-b from-[#fde047] via-[#f59e0b] to-[#b45309] hover:brightness-115 disabled:opacity-45 border-2 border-[#fef9c3] text-[#140e04] text-[13px] font-display font-black tracking-wide flex items-center gap-1.5 cursor-pointer shadow-[0_0_16px_rgba(250,204,21,0.55)] transition-transform active:scale-95 ${
+              className={`mmo-slot-bevel px-4 py-2 rounded bg-gradient-to-b from-[#fde047] via-[#f59e0b] to-[#b45309] hover:brightness-115 disabled:opacity-45 border-2 border-[#fef9c3] text-[#140e04] text-[14px] font-display font-black tracking-wide flex items-center gap-1.5 cursor-pointer shadow-[0_0_18px_rgba(250,204,21,0.65)] transition-transform active:scale-95 ${
                 flashBtn === 'AEGIS' ? 'mmo-press-flash' : ''
               }`}
             >
@@ -144,19 +145,19 @@ export const DBMAlertOverlay: React.FC = () => {
         </div>
       )}
 
-      {/* Prominent Ornate Heartbeat Emergency Interrupt Medallion */}
       {interruptibleMob && interruptibleMob.castState && (
         <div
           data-testid="tactical-interrupt-alert"
-          className={`mmo-panel relative overflow-hidden rounded-md px-4 py-2 border-2 border-[#f59e0b] shadow-[0_0_26px_rgba(245,158,11,0.5)] flex items-center gap-3 pointer-events-auto ${
+          className={`mmo-panel relative overflow-hidden rounded-md px-4 py-2 border-2 border-[#f59e0b] shadow-[0_0_28px_rgba(245,158,11,0.58)] flex items-center gap-3 pointer-events-auto ${
             interruptUrgent ? 'mmo-heartbeat-urgent' : ''
           }`}
           style={{
-            background: 'linear-gradient(180deg, rgba(58,30,8,0.97) 0%, rgba(28,15,5,0.98) 100%)',
+            background:
+              'linear-gradient(180deg, rgba(62,32,8,0.97) 0%, rgba(28,15,5,0.98) 100%)',
           }}
         >
           <div
-            className="absolute bottom-0 left-0 h-1 bg-gradient-to-r from-[#fef08a] to-[#f59e0b] transition-all duration-100"
+            className="absolute bottom-0 left-0 h-1.5 bg-gradient-to-r from-[#fef08a] to-[#f59e0b] transition-all duration-100"
             style={{
               width: `${Math.max(4, Math.min(100, (interruptibleMob.castState.remainingTicks / Math.max(1, interruptibleMob.castState.totalTicks)) * 100)).toFixed(1)}%`,
             }}
@@ -180,7 +181,7 @@ export const DBMAlertOverlay: React.FC = () => {
                 spatialAudio.playInterruptSnap(0);
                 queueManualSkill(interruptSkill.id);
               }}
-              className={`mmo-slot-bevel px-4 py-1.5 rounded bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#d97706] hover:brightness-115 border-2 border-[#fffbeb] text-[#140e04] text-[13px] font-display font-black tracking-wide cursor-pointer shrink-0 flex items-center gap-1.5 shadow-[0_0_16px_rgba(250,204,21,0.6)] transition-transform active:scale-95 ${
+              className={`mmo-slot-bevel px-4 py-2 rounded bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#d97706] hover:brightness-115 border-2 border-[#fffbeb] text-[#140e04] text-[14px] font-display font-black tracking-wide cursor-pointer shrink-0 flex items-center gap-1.5 shadow-[0_0_18px_rgba(250,204,21,0.68)] transition-transform active:scale-95 ${
                 flashBtn === 'INTERRUPT' ? 'mmo-press-flash' : ''
               }`}
             >
@@ -190,6 +191,30 @@ export const DBMAlertOverlay: React.FC = () => {
           )}
         </div>
       )}
+    </div>
+  );
+};
+
+export const DBMAlertOverlay: React.FC = () => {
+  const snapshot = useGameStore((s) => s.snapshot);
+  const lang = useGameStore((s) => s.lang);
+  const hudCollapsed = useGameStore((s) => s.hudCollapsed);
+
+  if (!snapshot || hudCollapsed) return null;
+
+  const { activeSiege: siege, mythic, raid } = snapshot.endgame;
+  const hasSiege = Boolean(siege && !siege.completed && !siege.failed);
+  const hasMythic = Boolean(mythic.active);
+  const hasRaid = Boolean(raid.isTenManRaidActive);
+  const auxWingDps = raid.auxiliaryWing.reduce((s, m) => s + m.dpsContribution, 0);
+
+  if (!hasSiege && !hasMythic && !hasRaid) return null;
+
+  return (
+    <div
+      data-testid="dbm-endgame-overlay"
+      className="flex flex-col items-center gap-1.5 pointer-events-none w-full max-w-[520px]"
+    >
 
       {/* Active Siege Gate Assault Status Bar */}
       {hasSiege && siege && (
@@ -308,7 +333,7 @@ export const DBMAlertOverlay: React.FC = () => {
             <div className="flex items-center gap-2 font-mono-nums text-[10px] text-[#f3e8d2] shrink-0">
               <span>
                 {lang === 'zh'
-                  ? `副团DPS ${Math.round(auxWingDps)}`
+                  ? `副团秒伤 ${Math.round(auxWingDps)}`
                   : `Wing DPS ${Math.round(auxWingDps)}`}
               </span>
               <span aria-hidden="true">·</span>
@@ -317,7 +342,7 @@ export const DBMAlertOverlay: React.FC = () => {
                   ? lang === 'zh'
                     ? '狂暴中!'
                     : 'ENRAGED!'
-                  : `${lang === 'zh' ? '狂暴' : 'Enrage'} ${Math.ceil(raid.enrageRemainingTicks / 10)}s`}
+                  : `${lang === 'zh' ? '狂暴' : 'Enrage'} ${Math.ceil(raid.enrageRemainingTicks / 10)}${lang === 'zh' ? '秒' : 's'}`}
               </span>
             </div>
           </div>
@@ -348,7 +373,10 @@ export const DBMAlertOverlay: React.FC = () => {
                       <span className="truncate">
                         {lang === 'zh' ? timer.labelZh : timer.label}
                       </span>
-                      <span>{(timer.remainingTicks / 10).toFixed(1)}s</span>
+                      <span>
+                        {(timer.remainingTicks / 10).toFixed(1)}
+                        {lang === 'zh' ? '秒' : 's'}
+                      </span>
                     </div>
                   </div>
                 );

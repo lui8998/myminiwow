@@ -194,7 +194,7 @@ export const DawnLogsWCLModal: React.FC = () => {
                     </div>
                     <div className="rounded bg-[#0c0f17] border border-white/8 p-2.5">
                       <div className="text-[10px] text-[#9b9587]">
-                        {lang === 'zh' ? '瞬时全团 DPS' : 'Instant DPS'}
+                        {lang === 'zh' ? '瞬时全团秒伤' : 'Instant DPS'}
                       </div>
                       <div className="text-sm font-bold text-[#fbbf24]">
                         {activeFrame.partyDpsInstant.toFixed(0)}

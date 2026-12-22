@@ -558,6 +558,9 @@ export class CinematicVFXDirector {
   private readonly maxProjectiles = 16;
   private readonly maxShockwaves = 12;
   private readonly maxDecals = 18;
+  private activeMaxProjectiles = 16;
+  private activeMaxShockwaves = 12;
+  private activeMaxLights = BLOOM_AND_CONTRAST_CONFIG.maxPooledSpellLights;
   private decalCursor = 0;
   private elapsedSec = 0;
 
@@ -704,6 +707,12 @@ export class CinematicVFXDirector {
     }
   }
 
+  public setCrowdLimits(maxProjectiles: number, maxShockwaves: number, maxLights: number): void {
+    this.activeMaxProjectiles = Math.max(2, Math.min(this.maxProjectiles, maxProjectiles));
+    this.activeMaxShockwaves = Math.max(2, Math.min(this.maxShockwaves, maxShockwaves));
+    this.activeMaxLights = Math.max(1, Math.min(this.lightPool.length, maxLights));
+  }
+
   public getLightPoolStats(): { total: number; active: number } {
     let active = 0;
     for (const lp of this.lightPool) {
@@ -739,7 +748,8 @@ export class CinematicVFXDirector {
     intensity: number,
     distance: number,
   ): number {
-    for (let i = 0; i < this.lightPool.length; i++) {
+    const lightLimit = Math.min(this.lightPool.length, this.activeMaxLights);
+    for (let i = 0; i < lightLimit; i++) {
       if (this.lightPool[i].owner === 'NONE') {
         const slot = this.lightPool[i];
         slot.owner = owner;
@@ -753,7 +763,7 @@ export class CinematicVFXDirector {
     }
     let victimIdx = -1;
     let lowestPrio = priority;
-    for (let i = 0; i < this.lightPool.length; i++) {
+    for (let i = 0; i < lightLimit; i++) {
       if (this.lightPool[i].owner === 'CAST' && this.lightPool[i].priority < lowestPrio) {
         lowestPrio = this.lightPool[i].priority;
         victimIdx = i;
@@ -798,7 +808,7 @@ export class CinematicVFXDirector {
       const slot = this.castAuras[i];
       const info = casters[i];
       if (!info) {
-        slot.group.visible = false;
+        if (slot.group.visible) slot.group.visible = false;
         continue;
       }
 
@@ -851,11 +861,18 @@ export class CinematicVFXDirector {
     const pal = SCHOOL_VFX_PALETTES[school] ?? SCHOOL_VFX_PALETTES.FIRE;
     const scale = options.scale ?? 1.0;
 
-    // Acquire an inactive slot (or recycle oldest active slot)
-    let slot = this.projectilePool.find((p) => !p.active);
+    // Acquire an inactive slot within the current high-crowd limit (or recycle oldest active slot)
+    const projLimit = Math.min(this.projectilePool.length, this.activeMaxProjectiles);
+    let slot: LitProjectile | undefined;
+    for (let i = 0; i < projLimit; i++) {
+      if (!this.projectilePool[i].active) {
+        slot = this.projectilePool[i];
+        break;
+      }
+    }
     if (!slot) {
       slot = this.projectilePool[0];
-      for (let i = 1; i < this.projectilePool.length; i++) {
+      for (let i = 1; i < projLimit; i++) {
         if (this.projectilePool[i].age > slot.age) slot = this.projectilePool[i];
       }
       if (slot.lightIndex >= 0 && this.lightPool[slot.lightIndex]?.owner === 'PROJECTILE') {
@@ -919,11 +936,18 @@ export class CinematicVFXDirector {
       this.lightPool[lightIndex].light.position.set(x, 0.95, z);
     }
 
-    // Acquire inactive shockwave slot (or recycle oldest)
-    let sw = this.shockwavePool.find((s) => !s.active);
+    // Acquire inactive shockwave slot within current high-crowd limit (or recycle oldest)
+    const swLimit = Math.min(this.shockwavePool.length, this.activeMaxShockwaves);
+    let sw: ShockwaveRing | undefined;
+    for (let i = 0; i < swLimit; i++) {
+      if (!this.shockwavePool[i].active) {
+        sw = this.shockwavePool[i];
+        break;
+      }
+    }
     if (!sw) {
       sw = this.shockwavePool[0];
-      for (let i = 1; i < this.shockwavePool.length; i++) {
+      for (let i = 1; i < swLimit; i++) {
         if (this.shockwavePool[i].age > sw.age) sw = this.shockwavePool[i];
       }
       if (sw.lightIndex >= 0 && this.lightPool[sw.lightIndex]?.owner === 'IMPACT') {

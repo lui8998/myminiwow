@@ -82,12 +82,16 @@ export interface CharacterRigInstance {
   lastWeaponKey: string;
   walkPhase: number;
   heightOffset: number;
+  shadowDisc: THREE.Mesh;
+  shadowRadius: number;
+  pendingAnimDt: number;
   glbAnim: GlbSkeletalAnimController | null;
   isRealGlb: boolean;
   glbIsRanged: boolean;
   glbIsCaster: boolean;
   glbIsDualWield: boolean;
   onRealGlbMounted?: () => void;
+  setCastShadowEnabled: (enabled: boolean) => void;
   updateWeaponVisual: (
     rarity: Rarity | undefined,
     itemId: string | undefined,
@@ -2161,6 +2165,15 @@ export const proceduralRigAdapter: RigModelAdapter = {
 
     let isDisposed = false;
     let countedActiveGlb = false;
+    let currentCastShadow = true;
+
+    const applyCastShadowToBody = (enabled: boolean) => {
+      bodyGroup.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.castShadow = enabled;
+        }
+      });
+    };
 
     const instance: CharacterRigInstance = {
       unitId: unit.id,
@@ -2205,11 +2218,20 @@ export const proceduralRigAdapter: RigModelAdapter = {
       lastWeaponKey: '',
       walkPhase: 0,
       heightOffset,
+      shadowDisc,
+      shadowRadius,
+      pendingAnimDt: 0,
       glbAnim: null,
       isRealGlb: false,
       glbIsRanged: false,
       glbIsCaster: false,
       glbIsDualWield: false,
+
+      setCastShadowEnabled(enabled: boolean) {
+        if (currentCastShadow === enabled) return;
+        currentCastShadow = enabled;
+        applyCastShadowToBody(enabled);
+      },
 
       updateWeaponVisual(
         rarity: Rarity | undefined,
@@ -2364,6 +2386,7 @@ export const proceduralRigAdapter: RigModelAdapter = {
 
         countedActiveGlb = true;
         noteActiveGlb('rig', 1);
+        if (!currentCastShadow) applyCastShadowToBody(false);
         instance.onRealGlbMounted?.();
       });
     } else {
@@ -2403,6 +2426,7 @@ export const proceduralRigAdapter: RigModelAdapter = {
 
         countedActiveGlb = true;
         noteActiveGlb('rig', 1);
+        if (!currentCastShadow) applyCastShadowToBody(false);
         instance.onRealGlbMounted?.();
       });
     }

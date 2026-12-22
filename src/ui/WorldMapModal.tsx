@@ -219,7 +219,7 @@ export function WorldMapModal() {
     const from = currentZoneObj.mapCoords;
     const to = dest.mapCoords;
     const startMs = performance.now();
-    const durationMs = 780;
+    const durationMs = 420;
 
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     const step = (now: number) => {

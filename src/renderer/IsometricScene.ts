@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createLootPillarMaterial } from '../art/PainterlyShaders';
+import { spatialAudio } from '../art/SpatialAudioSynth';
 import type { ItemRarity } from '../assets/assetManifest';
 import { localizeItemName, t } from '../i18n/locale';
 import { CAMPAIGN_QUESTS } from '../sim/data/journey';
@@ -17,6 +18,7 @@ import {
   getSharedCylinderGeo,
   getSharedDodecaGeo,
   getSharedOctaGeo,
+  getSharedPlaneGeo,
   safeDisposeGeometry,
 } from './geometryPool';
 import {
@@ -52,6 +54,16 @@ import {
 import { AzerothWorldHorizon } from './AzerothWorldHorizon';
 import { BIOME_ATMOSPHERE_PROFILES, BLOOM_AND_CONTRAST_CONFIG } from './vfxLightingConfig';
 import { getQualityBudget, type GraphicsQualityBudget, type GraphicsQualityPreset } from './qualityConfig';
+import {
+  computeCrowdAdaptiveBudget,
+  computeUnitAnimStride,
+  consumeVfxEventAllowance,
+  resetFrameVfxAllowance,
+  shouldCastUnitDynamicShadow,
+  updateEmaFrameMs,
+  type CrowdRenderBudget,
+  type FrameVfxAllowance,
+} from './renderBatchScheduler';
 import { makeSotaMaterial, safeDisposeMaterial } from './sotaMaterials';
 import {
   attachWeaponsToKayKitBones,
@@ -166,9 +178,16 @@ export class IsometricScene {
   private patrolGuardPhase = 0;
   private healerManaSpeechCooldown = 0;
 
-  // Pillar 3: Graphics quality preset budget + zero-allocation hot-loop scratch collections
+  // Pillar 3: Graphics quality preset budget + high-crowd adaptive scheduler & zero-GC scratch collections
   private appliedQualityPreset: GraphicsQualityPreset | null = null;
   private currentBudget: GraphicsQualityBudget = getQualityBudget('ULTRA');
+  private emaFrameMs = 16.67;
+  private crowdBudget: CrowdRenderBudget = computeCrowdAdaptiveBudget(0, 5, 16.67, 'ULTRA');
+  private readonly _vfxAllowance: FrameVfxAllowance = {
+    damageVfxEmitted: 0,
+    nonCritProjectilesEmitted: 0,
+    impactBurstsEmitted: 0,
+  };
   private readonly _zeroVec2 = new THREE.Vector2(0, 0);
   private readonly _unitMap = new Map<string, UnitState>();
   private readonly _presentIds = new Set<string>();
@@ -176,29 +195,68 @@ export class IsometricScene {
   private readonly _aliveFellowIds = new Set<string>();
   private readonly _aliveObjIds = new Set<string>();
   private readonly _activeCastAuras: ActiveCastAuraInput[] = [];
+  private readonly _partyCenterScratch = { x: 0, z: 0 };
+  private readonly _mountPosScratch = { x: 0, z: 0 };
+  private readonly _fellowPosScratch = { x: 0, z: 0 };
+  private readonly _fellowStablesScratch: NonNullable<SimSnapshot['mountsAndPets']>['stables'] = {
+    mounted: false,
+    activeMountId: 'royal_armored_destrier',
+    unlockedMountIds: ['royal_armored_destrier', 'irondeep_ram'],
+    barding: { SADDLE: 1, BARDING_ARMOR: 1, HORSESHOES: 1 },
+    chargeCooldownTicks: 0,
+    chargeActiveTicks: 0,
+    totalCavalryCharges: 0,
+  };
+  private readonly _castingBossScratch = {
+    pos: { x: 0, z: 0 },
+    progress: 0,
+    interruptible: false,
+  };
+  private readonly _lastKnownPool: Map<string, { x: number; y: number; z: number; unit: UnitState }> = new Map();
+  private readonly _fellowPosPool: Map<string, { x: number; y: number; z: number; fellow: FellowPlayerState }> = new Map();
+  private lastProjFrustum = -1;
+  private lastProjAspect = -1;
+  private lastBatchedShadowCount = 0;
+  private lastActiveEnemyCount = 0;
+  private pooledEnemyTotal = 0;
 
-  // Interactive 3D Battlefield Objects (Chests & Shrines)
+  // Interactive 3D Battlefield Objects (Chests & Shrines — pooled by kind for zero GC!)
   private worldObjectMeshes: Map<
     string,
     { group: THREE.Group; core: THREE.Object3D; ring: THREE.Mesh; kind: BattlefieldObject['kind'] }
+  > = new Map();
+  private worldObjectPool: Map<
+    BattlefieldObject['kind'],
+    Array<{ group: THREE.Group; core: THREE.Object3D; ring: THREE.Mesh; kind: BattlefieldObject['kind'] }>
   > = new Map();
   private worldSigilTex!: THREE.CanvasTexture;
 
   // Biome-specific architectural setpiece groups
   private setpieceTrees = new THREE.Group();
   private villageHubGroup = new THREE.Group();
+  private setpieceWestfall = new THREE.Group();
   private glbTreeFoliageMats: Array<{ mat: THREE.MeshStandardMaterial; isOak: boolean }> = [];
   private setpieceZiggurat = new THREE.Group();
   private setpieceGlacier = new THREE.Group();
   private setpieceVolcanic = new THREE.Group();
   private setpieceDungeon = new THREE.Group();
 
-  // Character rigs keyed by unitId + archetype enemy rig pool (zero-GC wave recycling!)
+  // Character rigs keyed by unitId + archetype enemy rig pool (zero-GC high-crowd wave recycling!)
   private rigs: Map<string, CharacterRigInstance> = new Map();
   private enemyRigPool: Map<string, CharacterRigInstance[]> = new Map();
   private rigPoolKeyByUnitId: Map<string, string> = new Map();
   private ambientFrameCounter = 0;
   private heroVerletCapes: Map<string, VerletCapeRig> = new Map();
+
+  // GPU-Instanced Batched Contact Shadows (1 draw call for ALL heroes, enemies & fellows!)
+  private batchedShadowMesh!: THREE.InstancedMesh;
+  private readonly maxBatchedShadows = 64;
+
+  // GPU-Instanced Batched Hero Gear Resonance Auras (2 draw calls total instead of 25 meshes!)
+  private batchedResonanceRings!: THREE.InstancedMesh;
+  private batchedResonanceOrbs!: THREE.InstancedMesh;
+  private resonanceRingGeo = new THREE.RingGeometry(0.56, 0.72, 24);
+
   private lastKnownPositions: Map<string, { x: number; y: number; z: number; unit: UnitState }> = new Map();
   // Simulated MMO Fellow Player 3D Rigs (with capes & mounts)
   private fellowRigs: Map<
@@ -206,8 +264,16 @@ export class IsometricScene {
     { rig: CharacterRigInstance; cape: VerletCapeRig; mount: Mount3DVisual }
   > = new Map();
   private fellowPositions: Map<string, { x: number; y: number; z: number; fellow: FellowPlayerState }> = new Map();
+
+  // Pre-allocated Loot Sky-Beam Pool (zero runtime new ShaderMaterial / scene.add / dispose!)
   private lootBeamGeo = new THREE.CylinderGeometry(0.025, 0.105, 3.6, 12, 1, true);
-  private activeLootBeams: Array<{ mesh: THREE.Mesh; mat: THREE.ShaderMaterial; age: number; maxAge: number }> = [];
+  private lootBeamPool: Array<{
+    mesh: THREE.Mesh;
+    mat: THREE.ShaderMaterial;
+    age: number;
+    maxAge: number;
+    active: boolean;
+  }> = [];
 
   // Gate 5 Overhaul 4 Ultra-VFX, Interactive Grass, God Rays, Selective Bloom & 3D Siege/Mount/Pet Rigs
   private cinematicVfx!: CinematicVFXDirector;
@@ -349,6 +415,7 @@ export class IsometricScene {
     this.vfx = new VFXManager(this.scene);
     this.cinematicVfx = new CinematicVFXDirector(this.scene);
     this.fctLayer = new FloatingTextLayer(this.overlayEl);
+    this.initBatchedVisualPools();
 
     // Gate 5 Overhaul 4: Interactive Trampled Grass, Cathedral Volumetric God-Rays, Selective Bloom & 3D Entities
     this.interactiveGrass = new InteractiveGrassField(620);
@@ -573,7 +640,7 @@ export class IsometricScene {
     // Material retained for biome obelisk/ruin pillars & theme swaps
     this.cliffMat = makeSotaMaterial(pal.stoneEdge, 0.88, 0.06, 'STONE_MOSS', undefined, 0, 'PROP');
 
-    // Perimeter Sculpted Boulders
+    // Perimeter Sculpted Boulders (GPU InstancedMesh -> 1 draw call for all 10 boulders!)
     const borderRockGeo = new THREE.DodecahedronGeometry(1.0, 0);
     const borderRockMat = makeSotaMaterial(0x5e5a53, 0.86, 0.08, 'STONE_MOSS', undefined, 0, 'PROP');
     const rockCoords: Array<[number, number, number]> = [
@@ -588,15 +655,20 @@ export class IsometricScene {
       [-11.3, 3.2, 0.92],
       [-11.1, -4.5, 1.1],
     ];
-    for (const [rx, rz, rs] of rockCoords) {
-      const rock = new THREE.Mesh(borderRockGeo, borderRockMat);
-      rock.position.set(rx, rs * 0.42, rz);
-      rock.scale.set(rs * 1.1, rs * 0.72, rs * 0.95);
-      rock.rotation.set(rx * 0.3, rz * 0.4, 0.2);
-      rock.castShadow = true;
-      rock.receiveShadow = true;
-      this.islandGroup.add(rock);
+    const borderRocksInst = new THREE.InstancedMesh(borderRockGeo, borderRockMat, rockCoords.length);
+    borderRocksInst.castShadow = true;
+    borderRocksInst.receiveShadow = true;
+    for (let i = 0; i < rockCoords.length; i++) {
+      const [rx, rz, rs] = rockCoords[i];
+      _dummy.position.set(rx, rs * 0.42, rz);
+      _dummy.scale.set(rs * 1.1, rs * 0.72, rs * 0.95);
+      _dummy.rotation.set(rx * 0.3, rz * 0.4, 0.2);
+      _dummy.updateMatrix();
+      borderRocksInst.setMatrixAt(i, _dummy.matrix);
     }
+    borderRocksInst.instanceMatrix.needsUpdate = true;
+    borderRocksInst.computeBoundingSphere();
+    this.islandGroup.add(borderRocksInst);
 
     // 3. Ancient Runic Waypoint Obelisk + Floating Crystal (West-North Ridge)
     const obeliskGroup = new THREE.Group();
@@ -814,13 +886,15 @@ export class IsometricScene {
           targetHeight: treeTargetH,
           rimProfile: 'PROP',
           rotationY: ti * 1.18,
-          // Override Kenney winter-pine cyan foliage with deep Elwynn Warcraft pine emerald while keeping trunks rich bark brown
+          // Override Kenney winter-pine cyan foliage with biome-authentic Warcraft canopy tint while keeping trunks rich bark brown
           overrideColorHex: isOak ? undefined : ti % 2 === 0 ? 0x245529 : 0x2e6331,
           overrideKeepWood: !isOak,
         });
+        const activeHex = this.getTreeFoliageHex(this.activeTheme, isOak);
         for (const fm of inst.flashMaterials) {
           const mn = (fm.mat.name ?? '').toLowerCase();
           if (!/wood|bark|trunk|brown|stem/.test(mn)) {
+            fm.mat.color.setHex(activeHex);
             this.glbTreeFoliageMats.push({ mat: fm.mat, isOak });
           }
         }
@@ -1168,6 +1242,79 @@ export class IsometricScene {
     this.villageHubGroup.add(tavernGroup);
     this.islandGroup.add(this.villageHubGroup);
 
+    // 13A-bis. Bespoke Westfall Golden Wheat Fields, Hay Bales & Frontier Windmill (GPU InstancedMesh batched!)
+    const wheatMat = makeSotaMaterial(0xe3a832, 0.86, 0.02, 'CLOTH', undefined, 0, 'PROP');
+    const hayMat = makeSotaMaterial(0xd1952c, 0.9, 0.02, 'WOOD', undefined, 0, 'PROP');
+    const fenceMat = makeSotaMaterial(0x6c4626, 0.88, 0.04, 'WOOD_CRACK', undefined, 0, 'PROP');
+    const wheatGeo = new THREE.ConeGeometry(0.46, 1.18, 6);
+    wheatGeo.translate(0, 0.58, 0);
+    const wheatAnchors: Array<[number, number, number]> = [
+      [-7.4, -6.2, 1.25], [-5.8, -6.8, 1.15], [-4.2, -6.9, 1.2],
+      [-7.8, -3.8, 1.15], [-6.6, -4.4, 1.05], [5.4, -6.6, 1.22],
+      [6.8, -5.8, 1.18], [7.8, -4.6, 1.08], [4.2, -7.2, 1.12],
+      [-6.8, 4.4, 1.15], [-5.4, 5.2, 1.08], [6.2, 4.2, 1.16], [7.2, 3.0, 1.08],
+    ];
+    const wheatInst = new THREE.InstancedMesh(wheatGeo, wheatMat, wheatAnchors.length * 3);
+    wheatInst.castShadow = true;
+    let wIdx = 0;
+    for (const [wx, wz, ws] of wheatAnchors) {
+      for (let k = 0; k < 3; k++) {
+        _dummy.position.set(wx + (k - 1) * 0.44, 0, wz + (k % 2) * 0.36);
+        _dummy.rotation.set(0, k * 1.1, 0);
+        _dummy.scale.set(ws, ws * (0.88 + k * 0.12), ws);
+        _dummy.updateMatrix();
+        wheatInst.setMatrixAt(wIdx++, _dummy.matrix);
+      }
+    }
+    wheatInst.instanceMatrix.needsUpdate = true;
+    wheatInst.computeBoundingSphere();
+    this.setpieceWestfall.add(wheatInst);
+
+    const hayCoords: Array<[number, number, number]> = [
+      [-4.8, -5.2, 0.4], [5.2, -5.4, -0.5], [-3.4, -6.2, 0.9], [6.4, -3.6, 0.2],
+    ];
+    const hayInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.58, 0.58, 0.96, 10), hayMat, hayCoords.length);
+    hayInst.castShadow = true;
+    for (let i = 0; i < hayCoords.length; i++) {
+      const [hx, hz, ry] = hayCoords[i];
+      _dummy.position.set(hx, 0.54, hz);
+      _dummy.rotation.set(0, ry, Math.PI / 2);
+      _dummy.scale.set(1, 1, 1);
+      _dummy.updateMatrix();
+      hayInst.setMatrixAt(i, _dummy.matrix);
+    }
+    hayInst.instanceMatrix.needsUpdate = true;
+    hayInst.computeBoundingSphere();
+    this.setpieceWestfall.add(hayInst);
+
+    const fencePostInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.15, 1.0, 0.15), fenceMat, 7);
+    for (let f = -3; f <= 3; f++) {
+      _dummy.position.set(f * 1.8, 0.5, -7.8);
+      _dummy.rotation.set(0, 0, 0);
+      _dummy.scale.set(1, 1, 1);
+      _dummy.updateMatrix();
+      fencePostInst.setMatrixAt(f + 3, _dummy.matrix);
+    }
+    fencePostInst.instanceMatrix.needsUpdate = true;
+    fencePostInst.computeBoundingSphere();
+    this.setpieceWestfall.add(fencePostInst);
+
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.11, 0.08), fenceMat);
+    rail.position.set(0, 0.72, -7.8);
+    this.setpieceWestfall.add(rail);
+    void loadRealGlb('prop_windmill').then((gltf) => {
+      if (!gltf) return;
+      const inst = instantiateNormalizedGlb(gltf, {
+        targetHeight: WORLD_SCALE_METRICS.BUILDING_WINDMILL_HEIGHT * 1.15,
+        rimProfile: 'PROP',
+        rotationY: 0.48,
+      });
+      inst.wrapper.position.set(-5.8, 0, -8.4);
+      this.setpieceWestfall.add(inst.wrapper);
+    });
+    this.setpieceWestfall.visible = false;
+    this.islandGroup.add(this.setpieceWestfall);
+
     // 13B. Calm Deep Forest Brook (dark translucent cerulean-teal water, muddy bank shoulders, mossy cobblestones, cattail reeds & hewn stone bridge piers!)
     const bankMudMat = makeSotaMaterial(0x4b3f30, 0.94, 0.02, 'STONE_MOSS', undefined, 0, 'PROP');
     const pebbleMat = makeSotaMaterial(0x6c726c, 0.86, 0.06, 'STONE_MOSS', undefined, 0, 'PROP');
@@ -1253,32 +1400,42 @@ export class IsometricScene {
     if (cobbles.instanceColor) cobbles.instanceColor.needsUpdate = true;
     this.islandGroup.add(cobbles);
 
-    // Clustered Riverbank Emerald Reeds & Cattails
+    // Clustered Riverbank Emerald Reeds & Cattails (2 InstancedMeshes instead of 49 separate draw calls!)
     const reedSpots: Array<[number, number]> = [
       [-8.6, 1], [-6.2, -1], [-3.8, 1], [-1.4, -1], [4.1, -1], [6.4, 1], [8.8, -1],
     ];
     const reedStemGeo = getSharedCylinderGeo(0.018, 0.028, 0.88, 5);
     const cattailGeo = getSharedCylinderGeo(0.036, 0.036, 0.22, 6);
+    const reedStemsInst = new THREE.InstancedMesh(reedStemGeo, reedStemMat, reedSpots.length * 5);
+    const cattailHeadsInst = new THREE.InstancedMesh(cattailGeo, cattailHeadMat, reedSpots.length * 2);
+    let stemIdx = 0;
+    let headIdx = 0;
     for (const [rx, side] of reedSpots) {
       const brookCenterZ = 8.95 - (rx - 0.4) * 0.08;
-      const clump = new THREE.Group();
-      clump.position.set(rx, 0.02, brookCenterZ + side * 1.16);
+      const baseZ = brookCenterZ + side * 1.16;
       for (let r = 0; r < 5; r++) {
-        const stem = new THREE.Mesh(reedStemGeo, reedStemMat);
         const a = (r / 5) * Math.PI * 2;
         const hSc = 0.72 + (r % 3) * 0.22;
-        stem.position.set(Math.cos(a) * 0.16, 0.42 * hSc, Math.sin(a) * 0.16);
-        stem.rotation.set(Math.sin(a) * 0.18, 0, -Math.cos(a) * 0.18);
-        stem.scale.set(1, hSc, 1);
-        clump.add(stem);
+        _dummy.position.set(rx + Math.cos(a) * 0.16, 0.02 + 0.42 * hSc, baseZ + Math.sin(a) * 0.16);
+        _dummy.rotation.set(Math.sin(a) * 0.18, 0, -Math.cos(a) * 0.18);
+        _dummy.scale.set(1, hSc, 1);
+        _dummy.updateMatrix();
+        reedStemsInst.setMatrixAt(stemIdx++, _dummy.matrix);
         if (r < 2) {
-          const head = new THREE.Mesh(cattailGeo, cattailHeadMat);
-          head.position.set(Math.cos(a) * 0.22, 0.72 * hSc, Math.sin(a) * 0.22);
-          clump.add(head);
+          _dummy.position.set(rx + Math.cos(a) * 0.22, 0.02 + 0.72 * hSc, baseZ + Math.sin(a) * 0.22);
+          _dummy.rotation.set(0, 0, 0);
+          _dummy.scale.set(1, 1, 1);
+          _dummy.updateMatrix();
+          cattailHeadsInst.setMatrixAt(headIdx++, _dummy.matrix);
         }
       }
-      this.islandGroup.add(clump);
     }
+    reedStemsInst.instanceMatrix.needsUpdate = true;
+    reedStemsInst.computeBoundingSphere();
+    cattailHeadsInst.instanceMatrix.needsUpdate = true;
+    cattailHeadsInst.computeBoundingSphere();
+    this.islandGroup.add(reedStemsInst);
+    this.islandGroup.add(cattailHeadsInst);
 
     // Authentic Kenney Wooden Arch Footbridge spanning the forest brook
     const bridgeGroup = new THREE.Group();
@@ -1538,6 +1695,81 @@ export class IsometricScene {
     this.scene.add(this.campRespiteGroup);
   }
 
+  /**
+   * Initializes GPU-instanced contact shadows, hero resonance auras, and pre-pooled loot sky-beams
+   * so high-crowd combat never triggers runtime ShaderMaterial creation or per-unit shadow draw calls.
+   */
+  private initBatchedVisualPools(): void {
+    // 1. Unified Batched Contact Shadow InstancedMesh (1 draw call for up to 64 heroes + enemies + fellows!)
+    const shadowGeo = new THREE.CircleGeometry(1.0, 20);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: this.shadowTex,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+    });
+    this.batchedShadowMesh = new THREE.InstancedMesh(shadowGeo, shadowMat, this.maxBatchedShadows);
+    this.batchedShadowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.batchedShadowMesh.frustumCulled = false;
+    this.batchedShadowMesh.count = 0;
+    this.batchedShadowMesh.visible = false;
+    this.batchedShadowMesh.renderOrder = 1;
+    this.scene.add(this.batchedShadowMesh);
+
+    // 2. Unified Batched Hero Gear Resonance Rings & Orbiting Crystals (2 draw calls total for entire 5-man party!)
+    this.resonanceRingGeo.rotateX(-Math.PI / 2);
+    const resRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.46,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.batchedResonanceRings = new THREE.InstancedMesh(this.resonanceRingGeo, resRingMat, 8);
+    this.batchedResonanceRings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.batchedResonanceRings.frustumCulled = false;
+    this.batchedResonanceRings.count = 0;
+    this.batchedResonanceRings.visible = false;
+    this.batchedResonanceRings.renderOrder = 3;
+    _color.setHex(0xfde047);
+    for (let i = 0; i < 8; i++) this.batchedResonanceRings.setColorAt(i, _color);
+    if (this.batchedResonanceRings.instanceColor) {
+      this.batchedResonanceRings.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      this.batchedResonanceRings.instanceColor.needsUpdate = true;
+    }
+    this.scene.add(this.batchedResonanceRings);
+
+    const resOrbMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    this.batchedResonanceOrbs = new THREE.InstancedMesh(getSharedOctaGeo(0.085, 0), resOrbMat, 32);
+    this.batchedResonanceOrbs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.batchedResonanceOrbs.frustumCulled = false;
+    this.batchedResonanceOrbs.count = 0;
+    this.batchedResonanceOrbs.visible = false;
+    this.batchedResonanceOrbs.renderOrder = 4;
+    for (let i = 0; i < 32; i++) this.batchedResonanceOrbs.setColorAt(i, _color);
+    if (this.batchedResonanceOrbs.instanceColor) {
+      this.batchedResonanceOrbs.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      this.batchedResonanceOrbs.instanceColor.needsUpdate = true;
+    }
+    this.scene.add(this.batchedResonanceOrbs);
+
+    // 3. Pre-Allocated Loot Sky-Beam Pool (8 slots, zero runtime shader compile / scene.add / dispose!)
+    for (let i = 0; i < 8; i++) {
+      const mat = createLootPillarMaterial('EPIC');
+      const mesh = new THREE.Mesh(this.lootBeamGeo, mat);
+      mesh.renderOrder = 8;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.lootBeamPool.push({ mesh, mat, age: 0, maxAge: 4.2, active: false });
+    }
+  }
+
   private applyQualityPreset(preset: GraphicsQualityPreset): void {
     this.appliedQualityPreset = preset;
     this.currentBudget = getQualityBudget(preset);
@@ -1561,6 +1793,13 @@ export class IsometricScene {
     }
   }
 
+  private getTreeFoliageHex(theme: RealmTheme, isOak: boolean): number {
+    if (theme === 'WESTFALL') return isOak ? 0xdca038 : 0xc88628;
+    if (theme === 'STRANGLETHORN') return isOak ? 0x217044 : 0x165a3c;
+    if (theme === 'FROSTPEAK') return isOak ? 0xc4d8e5 : 0x9fc2d8;
+    return isOak ? 0x45742c : 0x26592c;
+  }
+
   private applyTheme(theme: RealmTheme): void {
     if (theme === this.activeTheme) return;
     this.activeTheme = theme;
@@ -1578,7 +1817,15 @@ export class IsometricScene {
       this.sunbeamMat.uniforms.uColor.value.setHex(pal.sunGlow);
     }
     if (this.waterMat) {
-      this.waterMat.uniforms.uColor.value.setHex(pal.waterColor);
+      const biomeWaterHex =
+        theme === 'ASHEN' || theme === 'MOLTEN' || theme === 'DRAGONSPINE'
+          ? 0xe84a0c
+          : theme === 'FROSTPEAK' || theme === 'FROSTCROWN'
+            ? 0x8ccce8
+            : theme === 'STRANGLETHORN' || theme === 'ZIGGURAT'
+              ? 0x1b7c64
+              : pal.waterColor;
+      this.waterMat.uniforms.uColor.value.setHex(biomeWaterHex);
     }
     this.sunLight.color.setHex(pal.sunColor);
     this.sunLight.intensity = pal.sunIntensity * 0.62;
@@ -1599,7 +1846,8 @@ export class IsometricScene {
     // Toggle biome-authentic 3D landmark setpieces
     this.setpieceTrees.visible =
       theme === 'SUNSPIRE' || theme === 'WESTFALL' || theme === 'STRANGLETHORN' || theme === 'FROSTPEAK';
-    this.villageHubGroup.visible = theme === 'SUNSPIRE' || theme === 'WESTFALL';
+    this.villageHubGroup.visible = theme === 'SUNSPIRE';
+    this.setpieceWestfall.visible = theme === 'WESTFALL';
     this.setpieceZiggurat.visible = theme === 'STRANGLETHORN' || theme === 'ZIGGURAT';
     this.setpieceGlacier.visible = theme === 'FROSTPEAK' || theme === 'FROSTCROWN';
     this.setpieceVolcanic.visible = theme === 'ASHEN' || theme === 'MOLTEN' || theme === 'DRAGONSPINE';
@@ -1607,24 +1855,8 @@ export class IsometricScene {
       theme === 'IRONDEEP' || theme === 'ZIGGURAT' || theme === 'FROSTCROWN' || theme === 'MOLTEN';
 
     // Dynamically re-tint all loaded GLB forest canopies to match each zone's unmistakable Warcraft biome palette!
-    const biomePineHex =
-      theme === 'WESTFALL'
-        ? 0xc48228
-        : theme === 'STRANGLETHORN'
-          ? 0x165a3c
-          : theme === 'FROSTPEAK'
-            ? 0x9fc2d8
-            : 0x26592c;
-    const biomeOakHex =
-      theme === 'WESTFALL'
-        ? 0xd69635
-        : theme === 'STRANGLETHORN'
-          ? 0x217044
-          : theme === 'FROSTPEAK'
-            ? 0xc4d8e5
-            : 0x45742c;
     for (const entry of this.glbTreeFoliageMats) {
-      entry.mat.color.setHex(entry.isOak ? biomeOakHex : biomePineHex);
+      entry.mat.color.setHex(this.getTreeFoliageHex(theme, entry.isOak));
     }
 
     if (this.currentGroundMaps) {
@@ -1655,8 +1887,11 @@ export class IsometricScene {
     for (const u of snapshot.party) unitMap.set(u.id, u);
     for (const u of snapshot.enemies) unitMap.set(u.id, u);
 
-    // Cap burst VFX replay if browser tab returns from background so frames never hitch
-    const startIdx = events.length > 36 ? events.length - 36 : 0;
+    // Reset per-frame high-crowd VFX allowance & cap burst replay on tab-return
+    resetFrameVfxAllowance(this._vfxAllowance);
+    const budget = this.crowdBudget;
+    const maxReplay = budget.tier === 'EXTREME_SWARM' ? 18 : budget.tier === 'HIGH_CROWD' ? 26 : 36;
+    const startIdx = events.length > maxReplay ? events.length - maxReplay : 0;
     for (let evIdx = startIdx; evIdx < events.length; evIdx++) {
       const ev = events[evIdx];
       if (ev.type === 'DAMAGE') {
@@ -1676,23 +1911,44 @@ export class IsometricScene {
           }
         }
 
-        if (srcUnit && tgtUnit) {
+        const isPriorityEvent = Boolean(
+          ev.isCrit ||
+            ev.isAoE ||
+            ev.skillId === 'pyroblast' ||
+            ev.skillId === 'fireball' ||
+            ev.skillId === 'frost_nova' ||
+            srcUnit?.isBoss ||
+            tgtUnit?.isBoss,
+        );
+        const allowDamageVfx = consumeVfxEventAllowance(
+          this._vfxAllowance,
+          budget,
+          isPriorityEvent ? 'CRITICAL' : 'NORMAL_DAMAGE',
+        );
+
+        if (srcUnit && tgtUnit && allowDamageVfx) {
           if (ev.school !== 'PHYSICAL') {
-            // Refined Stage 2 -> Stage 3 Lit Sculpted Spell Projectile (zero duplicate plain projectile stacking!)
             const isMajorSpell =
               ev.isCrit || ev.isAoE || ev.skillId === 'pyroblast' || ev.skillId === 'fireball' || ev.skillId === 'frost_nova';
-            this.cinematicVfx.launchLitSpellProjectile(
-              { x: srcUnit.pos.x, y: 1.38, z: srcUnit.pos.z },
-              tgtUnit.pos,
-              ev.school,
-              {
-                arcHeight: ev.skillId === 'pyroblast' ? 2.5 : isMajorSpell ? 1.65 : 1.05,
-                duration: isMajorSpell ? 0.32 : 0.25,
-                craterRadius: ev.isAoE ? 2.75 : isMajorSpell ? 2.05 : 1.5,
-                scale: ev.skillId === 'pyroblast' ? 1.48 : ev.isCrit ? 1.28 : 0.96,
-              },
-            );
-            if (ev.school === 'ARCANE' || ev.school === 'NATURE' || ev.isCrit) {
+            const allowProjectile =
+              isMajorSpell ||
+              consumeVfxEventAllowance(this._vfxAllowance, budget, 'NON_CRIT_PROJECTILE');
+            if (allowProjectile) {
+              this.cinematicVfx.launchLitSpellProjectile(
+                { x: srcUnit.pos.x, y: 1.38, z: srcUnit.pos.z },
+                tgtUnit.pos,
+                ev.school,
+                {
+                  arcHeight: ev.skillId === 'pyroblast' ? 2.5 : isMajorSpell ? 1.65 : 1.05,
+                  duration: isMajorSpell ? 0.32 : 0.25,
+                  craterRadius: ev.isAoE ? 2.75 : isMajorSpell ? 2.05 : 1.5,
+                  scale: ev.skillId === 'pyroblast' ? 1.48 : ev.isCrit ? 1.28 : 0.96,
+                },
+              );
+            }
+            if (
+              (ev.isCrit || (budget.enableSecondaryLightning && (ev.school === 'ARCANE' || ev.school === 'NATURE')))
+            ) {
               this.vfx.spawnLightningArc(
                 srcUnit.pos,
                 tgtUnit.pos,
@@ -1700,15 +1956,17 @@ export class IsometricScene {
               );
             }
           } else if (srcUnit.attackRange > 4) {
-            this.vfx.spawnProjectile(srcUnit.pos, tgtUnit.pos, ev.school, false);
+            if (ev.isCrit || consumeVfxEventAllowance(this._vfxAllowance, budget, 'NON_CRIT_PROJECTILE')) {
+              this.vfx.spawnProjectile(srcUnit.pos, tgtUnit.pos, ev.school, Boolean(ev.isCrit));
+            }
           } else {
-            // Dynamic Glowing Weapon Slash Arc Ribbon on melee hits & crits!
+            // Dynamic Glowing Weapon Slash Arc Ribbon on melee hits & crits (GPU Instanced!)
             const slashCol = ev.isCrit
               ? 0xffd75e
               : srcUnit.isPlayer
               ? 0xfff0c2
               : 0xff5a5a;
-            this.vfx.spawnSlashArc(srcUnit.pos, tgtUnit.pos, slashCol, ev.isCrit);
+            this.vfx.spawnSlashArc(srcUnit.pos, tgtUnit.pos, slashCol, Boolean(ev.isCrit));
           }
         }
 
@@ -1717,23 +1975,31 @@ export class IsometricScene {
         }
 
         if (tgtUnit && !ev.isDodge) {
-          const burstColor =
-            ev.school === 'FIRE'
-              ? 0xff7b29
-              : ev.school === 'FROST'
-              ? 0x62e6ff
-              : ev.school === 'SHADOW'
-              ? 0xb56dff
-              : ev.isCrit
-              ? 0xffd100
-              : 0xf4e3c1;
-          this.vfx.spawnBurst(tgtUnit.pos, burstColor, ev.isCrit ? 18 : 6, ev.isCrit ? 3.8 : 2.1);
+          const allowBurst =
+            ev.isCrit || consumeVfxEventAllowance(this._vfxAllowance, budget, 'IMPACT_BURST');
+          if (allowBurst) {
+            const burstColor =
+              ev.school === 'FIRE'
+                ? 0xff7b29
+                : ev.school === 'FROST'
+                ? 0x62e6ff
+                : ev.school === 'SHADOW'
+                ? 0xb56dff
+                : ev.isCrit
+                ? 0xffd100
+                : 0xf4e3c1;
+            this.vfx.spawnBurst(tgtUnit.pos, burstColor, ev.isCrit ? 18 : 6, ev.isCrit ? 3.8 : 2.1);
+          }
           if (ev.isCrit && srcUnit?.isPlayer) {
             const isHeavyMelee = ev.school === 'PHYSICAL' && srcUnit.attackRange <= 4;
             this.cameraTrauma = Math.min(1, this.cameraTrauma + (isHeavyMelee ? 0.36 : 0.24));
             this.hitstopTimer = Math.max(this.hitstopTimer, isHeavyMelee ? 0.055 : 0.032);
+            const pan = Math.max(-0.85, Math.min(0.85, tgtUnit.pos.x / 10));
             if (isHeavyMelee) {
               this.vfx.spawnRing(tgtUnit.pos, 0xffd100, 2.5, 0.34);
+              spatialAudio.playSteelClang(pan, true);
+            } else {
+              spatialAudio.playSpellImpact(ev.school, pan);
             }
           }
         }
@@ -1902,27 +2168,56 @@ export class IsometricScene {
         }
       } else if (ev.type === 'LOOT_DROPPED' && !ev.autoSalvaged) {
         if (ev.item.rarity === 'RARE' || ev.item.rarity === 'EPIC' || ev.item.rarity === 'LEGENDARY') {
+          const lx = 2.2 + (Math.random() - 0.5) * 3.0;
+          const lz = (Math.random() - 0.5) * 3.0;
+          const beamColorHex =
+            ev.item.rarity === 'LEGENDARY'
+              ? 0xff8000
+              : ev.item.rarity === 'EPIC'
+                ? 0xc084fc
+                : 0x38bdf8;
+          const calloutText =
+            ev.item.rarity === 'LEGENDARY'
+              ? lang === 'zh'
+                ? '★ 传说神兵！'
+                : '★ LEGENDARY!'
+              : ev.item.rarity === 'EPIC'
+                ? lang === 'zh'
+                  ? '✦ 史诗掉宝！'
+                  : '✦ EPIC LOOT!'
+                : '✦';
           this.fctLayer.spawnText(
-            { x: 0.4, y: 2.3, z: 0 },
-            ev.item.rarity === 'LEGENDARY' ? '★ ✦' : '✦',
+            { x: lx, y: 2.35, z: lz },
+            calloutText,
             RARITY_COLORS[ev.item.rarity],
-            { sizePx: ev.item.rarity === 'LEGENDARY' ? 18 : 14, isCrit: ev.item.rarity === 'LEGENDARY', duration: 1.1 },
+            {
+              sizePx: ev.item.rarity === 'LEGENDARY' ? 20 : ev.item.rarity === 'EPIC' ? 16 : 14,
+              isCrit: ev.item.rarity !== 'RARE',
+              duration: ev.item.rarity === 'LEGENDARY' ? 1.5 : 1.15,
+            },
           );
-          this.spawnLootSkyBeam(
-            ev.item.rarity,
-            2.2 + (Math.random() - 0.5) * 3.0,
-            (Math.random() - 0.5) * 3.0,
+          this.spawnLootSkyBeam(ev.item.rarity, lx, lz);
+          this.vfx.spawnRing({ x: lx, z: lz }, beamColorHex, ev.item.rarity === 'LEGENDARY' ? 3.2 : 2.1, 0.65);
+          this.vfx.spawnBurst(
+            { x: lx, z: lz },
+            beamColorHex,
+            ev.item.rarity === 'LEGENDARY' ? 28 : ev.item.rarity === 'EPIC' ? 18 : 10,
+            ev.item.rarity === 'LEGENDARY' ? 4.4 : 3.2,
           );
+          spatialAudio.playLootBeamChime(ev.item.rarity, Math.max(-0.8, Math.min(0.8, lx / 10)));
         }
       } else if (ev.type === 'RUNE_DROPPED') {
         const beamRarity: ItemRarity = ev.isHighRune ? 'LEGENDARY' : 'RARE';
+        const rx = 2.0 + (Math.random() - 0.5) * 2.4;
+        const rz = (Math.random() - 0.5) * 2.4;
         this.fctLayer.spawnText(
-          { x: 1.6, y: 2.6, z: 0.4 },
+          { x: rx, y: 2.6, z: rz },
           `◆ ${ev.runeId}`,
           ev.isHighRune ? '#ff8000' : '#f0d078',
           { isCrit: ev.isHighRune, sizePx: 15, duration: 1.2 },
         );
-        this.spawnLootSkyBeam(beamRarity, 2.0 + (Math.random() - 0.5) * 2.4, (Math.random() - 0.5) * 2.4);
+        this.spawnLootSkyBeam(beamRarity, rx, rz);
+        spatialAudio.playLootBeamChime(beamRarity, Math.max(-0.8, Math.min(0.8, rx / 10)));
       } else if (ev.type === 'TACTICAL_DASH') {
         this.vfx.spawnDashTrail({ x: ev.fromX, z: ev.fromZ }, { x: ev.toX, z: ev.toZ });
       } else if (ev.type === 'WARBAND_ULTIMATE') {
@@ -1931,6 +2226,11 @@ export class IsometricScene {
         this.vfx.spawnBurst({ x: -1.5, z: 0 }, col, 32, 4.5);
         this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.45);
         this.hitstopTimer = Math.max(this.hitstopTimer, 0.048);
+        if (ev.kind === 'AEGIS_WALL') {
+          spatialAudio.playShieldBlock(0);
+        } else {
+          spatialAudio.playSpellImpact('HOLY', 0);
+        }
         const mc = snapshot.party.find((p) => p.isMainCharacter) ?? snapshot.party[0];
         if (mc) {
           this.fctLayer.triggerPartySpeech(
@@ -1948,9 +2248,9 @@ export class IsometricScene {
         }
         this.fctLayer.spawnText(
           { x: -1.2, y: 3.0, z: 0 },
-          ev.kind === 'HEROISM' ? '🔥 +40%' : '🛡 -50%',
+          ev.label || (ev.kind === 'HEROISM' ? '🔥 +40%' : '🛡 -50%'),
           ev.kind === 'HEROISM' ? '#ff8a4c' : '#ffd75e',
-          { isCrit: true, sizePx: 18, duration: 1.15 },
+          { isCrit: true, sizePx: 17, duration: 1.25 },
         );
       } else if (ev.type === 'BATTLEFIELD_INTERACT') {
         const col =
@@ -2113,25 +2413,36 @@ export class IsometricScene {
   }
 
   private spawnLootSkyBeam(rarity: ItemRarity, x: number, z: number): void {
-    // Cap active sky-beams to keep draw calls low
-    if (this.activeLootBeams.length >= 6) {
-      const oldest = this.activeLootBeams.shift();
-      if (oldest) {
-        this.scene.remove(oldest.mesh);
-        oldest.mat.dispose();
+    // Acquire inactive slot from pre-allocated pool (or recycle oldest — ZERO runtime allocation/shader compile!)
+    let slot = this.lootBeamPool.find((b) => !b.active);
+    if (!slot) {
+      slot = this.lootBeamPool[0];
+      for (let i = 1; i < this.lootBeamPool.length; i++) {
+        if (this.lootBeamPool[i].age > slot.age) slot = this.lootBeamPool[i];
       }
     }
-    const mat = createLootPillarMaterial(rarity);
-    const mesh = new THREE.Mesh(this.lootBeamGeo, mat);
-    mesh.position.set(x, 1.9, z);
-    mesh.renderOrder = 8;
-    this.scene.add(mesh);
-    this.activeLootBeams.push({
-      mesh,
-      mat,
-      age: 0,
-      maxAge: rarity === 'LEGENDARY' ? 6.5 : 4.2,
-    });
+    const rarityHex =
+      rarity === 'LEGENDARY'
+        ? 0xff8000
+        : rarity === 'EPIC'
+          ? 0xa335ee
+          : rarity === 'RARE'
+            ? 0x0088ff
+            : 0x22c55e;
+    if (slot.mat.uniforms.uColor) {
+      slot.mat.uniforms.uColor.value.setHex(rarityHex);
+    }
+    if (slot.mat.uniforms.uIntensity) {
+      slot.mat.uniforms.uIntensity.value = 0.85;
+    }
+    if (slot.mat.uniforms.uTime) {
+      slot.mat.uniforms.uTime.value = this.elapsedSec;
+    }
+    slot.mesh.position.set(x, 1.9, z);
+    slot.mesh.visible = true;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = rarity === 'LEGENDARY' ? 6.5 : 4.2;
   }
 
   private syncRigsFromSnapshot(snapshot: SimSnapshot, dt: number): void {
@@ -2144,24 +2455,61 @@ export class IsometricScene {
     const allUnits = this._allUnitsScratch;
     allUnits.length = 0;
     for (let i = 0; i < snapshot.party.length; i++) allUnits.push(snapshot.party[i]);
-    for (let i = 0; i < snapshot.enemies.length; i++) allUnits.push(snapshot.enemies[i]);
+    let activeEnemyCount = 0;
+    for (let i = 0; i < snapshot.enemies.length; i++) {
+      const e = snapshot.enemies[i];
+      allUnits.push(e);
+      if (e.hp > 0) activeEnemyCount += 1;
+    }
+    this.lastActiveEnemyCount = activeEnemyCount;
+    const fellows = snapshot.fellowRealm?.players ?? [];
+    const totalActors = allUnits.length + fellows.length;
+
+    // Adaptive High-Crowd Render Budget (smoothly scales VFX, lights, anim strides & dynamic shadow count!)
+    this.crowdBudget = computeCrowdAdaptiveBudget(
+      activeEnemyCount,
+      totalActors,
+      this.emaFrameMs,
+      renderBridge.qualityPreset,
+    );
+    this.vfx.setParticleScaleFactor(this.crowdBudget.particleScaleFactor);
+    this.cinematicVfx.setCrowdLimits(
+      this.crowdBudget.cinematicMaxProjectiles,
+      this.crowdBudget.cinematicMaxShockwaves,
+      this.crowdBudget.cinematicMaxLights,
+    );
+
     const presentIds = this._presentIds;
     presentIds.clear();
 
     const targetedPlayers = this._targetedPlayers;
     targetedPlayers.clear();
-    for (const enemy of snapshot.enemies) {
+    for (let i = 0; i < snapshot.enemies.length; i++) {
+      const enemy = snapshot.enemies[i];
       if (enemy.hp > 0 && enemy.currentTargetId) {
         targetedPlayers.add(enemy.currentTargetId);
       }
     }
 
-    let castingBossInfo: { pos: { x: number; z: number }; progress: number; interruptible: boolean } | null = null;
+    const mcUnit = snapshot.party.find((p) => p.isMainCharacter) ?? snapshot.party[0];
+    const focusX = mcUnit ? mcUnit.pos.x : 0;
+    const focusZ = mcUnit ? mcUnit.pos.z : 0;
+    const hardTargetId = snapshot.manualControl?.hardTargetId ?? null;
+    const shadowsEnabled = this.currentBudget.enableShadows && !this.isSoftwareGl;
+
+    let hasCastingBoss = false;
     this.lastKnownPositions.clear();
 
     const posDamp = 1 - Math.exp(-12 * dt);
+    let shadowIdx = 0;
+    let resRingIdx = 0;
+    let resOrbIdx = 0;
+    let enemyShadowRank = 0;
+    let unitIndex = 0;
 
-    for (const unit of allUnits) {
+    for (let ui = 0; ui < allUnits.length; ui++) {
+      const unit = allUnits[ui];
+      unitIndex += 1;
       presentIds.add(unit.id);
       let rig = this.rigs.get(unit.id);
       if (!rig) {
@@ -2170,23 +2518,34 @@ export class IsometricScene {
           const bucket = this.enemyRigPool.get(enemyPoolKey);
           if (bucket && bucket.length > 0) {
             rig = bucket.pop()!;
+            this.pooledEnemyTotal = Math.max(0, this.pooledEnemyTotal - 1);
             rig.root.visible = true;
+            rig.shadowDisc.visible = false; // Handled by unified GPU-instanced batchedShadowMesh!
             rig.root.position.set(unit.pos.x, 0, unit.pos.z);
             rig.bodyGroup.rotation.set(0, unit.facing, 0);
-            rig.bodyGroup.position.y = 0;
+            rig.bodyGroup.position.set(0, 0, 0);
+            rig.bodyGroup.visible = true;
             rig.isDeadVisual = false;
             rig.deathTimer = 0;
             rig.hitFlashTimer = 0;
             rig.attackSwingTimer = 0;
-            rig.root.userData.unitId = unit.id;
-            rig.root.traverse((obj) => {
-              obj.userData.unitId = unit.id;
-            });
+            rig.pendingAnimDt = 0;
+            rig.deathLaunchVx = 0;
+            rig.deathLaunchVy = 0;
+            rig.deathLaunchVz = 0;
+            rig.deathLaunchPosY = 0;
+            if (rig.root.userData.unitId !== unit.id) {
+              rig.root.userData.unitId = unit.id;
+              rig.root.traverse((obj) => {
+                obj.userData.unitId = unit.id;
+              });
+            }
             this.rigPoolKeyByUnitId.set(unit.id, enemyPoolKey);
           }
         }
         if (!rig) {
           rig = proceduralRigAdapter.createRig(unit, this.shadowTex);
+          rig.shadowDisc.visible = false; // Handled by unified GPU-instanced batchedShadowMesh!
           if (unit.isPlayer && unit.classId) {
             const { cape, pauldronsGroup } = attachHeroPauldronsAndVerletCape(rig.bodyGroup, unit.classId);
             cape.mesh.position.set(0, 1.32, -0.22);
@@ -2316,6 +2675,41 @@ export class IsometricScene {
           rig.attackSwingTimer = Math.max(0, rig.attackSwingTimer - dt);
         }
 
+        // Adaptive high-crowd animation stride & dynamic shadow cutoff
+        const dxFocus = rig.root.position.x - focusX;
+        const dzFocus = rig.root.position.z - focusZ;
+        const distSqToFocus = dxFocus * dxFocus + dzFocus * dzFocus;
+        const isHardTarget = unit.id === hardTargetId;
+        const animStride = computeUnitAnimStride({
+          isPlayer: unit.isPlayer,
+          isFellow: false,
+          isBoss: Boolean(unit.isBoss),
+          isHardTarget,
+          isDead: false,
+          distSqToFocus,
+          tier: this.crowdBudget.tier,
+        });
+        rig.pendingAnimDt += dt;
+        const shouldStepAnim = animStride <= 1 || ((this.ambientFrameCounter + unitIndex) % animStride) === 0;
+        const animDt = shouldStepAnim ? rig.pendingAnimDt : 0;
+        if (shouldStepAnim) rig.pendingAnimDt = 0;
+
+        if (!unit.isPlayer && !unit.isBoss && !isHardTarget) {
+          const castDyn = shouldCastUnitDynamicShadow({
+            shadowsEnabled,
+            isPlayer: false,
+            isFellow: false,
+            isBoss: false,
+            isHardTarget: false,
+            enemyShadowRank,
+            maxDynamicEnemyShadows: this.crowdBudget.maxDynamicEnemyShadows,
+          });
+          enemyShadowRank += 1;
+          rig.setCastShadowEnabled(castDyn);
+        } else {
+          rig.setCastShadowEnabled(shadowsEnabled);
+        }
+
         if (rig.glbAnim) {
           // Real KayKit / Quaternius Skeletal Animation Controller + Smooth Mount Damping!
           const targetSeatY = isMountedMc ? WORLD_SCALE_METRICS.MOUNT_RIDER_SEAT_Y : 0;
@@ -2323,19 +2717,21 @@ export class IsometricScene {
           rig.bodyGroup.rotation.z = 0;
           rig.bodyGroup.scale.y = 1;
 
-          const animState = unit.castState
-            ? 'CAST'
-            : rig.attackSwingTimer > 0
-              ? rig.glbIsRanged
-                ? 'ATTACK_RANGED'
-                : rig.glbIsCaster
-                  ? 'CAST'
-                  : 'ATTACK_MELEE'
-              : isMoving && !isMountedMc
-                ? 'RUN'
-                : 'IDLE';
-          rig.glbAnim.playState(animState, rig.glbIsDualWield, dt);
-          rig.glbAnim.update(dt);
+          if (shouldStepAnim) {
+            const animState = unit.castState
+              ? 'CAST'
+              : rig.attackSwingTimer > 0
+                ? rig.glbIsRanged
+                  ? 'ATTACK_RANGED'
+                  : rig.glbIsCaster
+                    ? 'CAST'
+                    : 'ATTACK_MELEE'
+                : isMoving && !isMountedMc
+                  ? 'RUN'
+                  : 'IDLE';
+            rig.glbAnim.playState(animState, rig.glbIsDualWield, animDt);
+            rig.glbAnim.update(animDt);
+          }
 
           const verletCape = this.heroVerletCapes.get(unit.id);
           if (verletCape) {
@@ -2347,7 +2743,7 @@ export class IsometricScene {
               rig.bodyGroup.rotation.y,
             );
           }
-        } else {
+        } else if (shouldStepAnim) {
           const bob = Math.abs(Math.sin(rig.walkPhase)) * Math.min(0.14, moveDist * 1.4 + 0.03);
           rig.bodyGroup.position.y = bob;
 
@@ -2440,17 +2836,74 @@ export class IsometricScene {
           }
         }
 
-        // Hit flash decay (subtle warm combat glint so sculpted armor details stay crisp up close!)
+        // GPU-Batched 3D Full-Set Forge Enhancement & Epic Gear Resonance Aura (2 InstancedMesh draw calls total!)
+        const isBoardedHeroPreview = Boolean(unit.isPlayer && snapshot.warRig?.deployed);
+        if (unit.isPlayer && !isBoardedHeroPreview) {
+          let forgeStars = 0;
+          let epicCount = 0;
+          const eq = unit.equipment;
+          for (const slotKey in eq) {
+            const it = eq[slotKey as keyof typeof eq];
+            if (!it) continue;
+            forgeStars += it.upgradeLevel ?? 0;
+            if (it.rarity === 'EPIC' || it.rarity === 'LEGENDARY') epicCount += 1;
+          }
+          const tier =
+            forgeStars >= 8
+              ? 3
+              : forgeStars >= 3 || epicCount >= 3
+                ? 2
+                : forgeStars >= 1 || epicCount >= 1
+                  ? 1
+                  : 0;
+          if (tier > 0 && resRingIdx < 8) {
+            const ringHex = tier === 3 ? 0xff8a1f : tier === 2 ? 0xc084fc : 0xfde047;
+            const orbHex = tier === 3 ? 0xffd166 : tier === 2 ? 0xe9d5ff : 0xfef9c3;
+            _dummy.position.set(rig.root.position.x, 0.08, rig.root.position.z);
+            _dummy.rotation.set(0, this.elapsedSec * (1.2 + tier * 0.45), 0);
+            _dummy.scale.setScalar(1.0);
+            _dummy.updateMatrix();
+            this.batchedResonanceRings.setMatrixAt(resRingIdx, _dummy.matrix);
+            _color.setHex(ringHex);
+            this.batchedResonanceRings.setColorAt(resRingIdx, _color);
+            resRingIdx += 1;
+
+            const activeOrbs = tier === 3 ? 4 : tier === 2 ? 3 : 2;
+            _color.setHex(orbHex);
+            for (let oi = 0; oi < activeOrbs && resOrbIdx < 32; oi++) {
+              const ang = this.elapsedSec * (2.1 + tier * 0.4) + (oi * Math.PI * 2) / activeOrbs;
+              const rad = 0.62 + Math.sin(this.elapsedSec * 3.0 + oi) * 0.06;
+              _dummy.position.set(
+                rig.root.position.x + Math.cos(ang) * rad,
+                0.68 + Math.sin(this.elapsedSec * 3.4 + oi * 1.5) * 0.24,
+                rig.root.position.z + Math.sin(ang) * rad,
+              );
+              _dummy.rotation.set(0, ang * 2, 0);
+              _dummy.scale.setScalar(1.0);
+              _dummy.updateMatrix();
+              this.batchedResonanceOrbs.setMatrixAt(resOrbIdx, _dummy.matrix);
+              this.batchedResonanceOrbs.setColorAt(resOrbIdx, _color);
+              resOrbIdx += 1;
+            }
+          }
+        }
+
+        // Crisp white blade-impact flash (受击闪白) with zero-overhead transition-only restore!
         if (rig.hitFlashTimer > 0) {
           rig.hitFlashTimer = Math.max(0, rig.hitFlashTimer - dt);
-          for (const fm of rig.flashMaterials) {
-            fm.mat.emissive.setHex(0xffdf9e);
-            fm.mat.emissiveIntensity = 0.24;
-          }
-        } else {
-          for (const fm of rig.flashMaterials) {
-            fm.mat.emissive.copy(fm.baseEmissive);
-            fm.mat.emissiveIntensity = fm.baseEmissive.getHex() === 0 ? 0 : 0.42;
+          if (rig.hitFlashTimer > 0) {
+            const intensity = 0.68 * Math.min(1, rig.hitFlashTimer / 0.08);
+            for (let fi = 0; fi < rig.flashMaterials.length; fi++) {
+              const fm = rig.flashMaterials[fi];
+              fm.mat.emissive.setHex(0xfff4d6);
+              fm.mat.emissiveIntensity = intensity;
+            }
+          } else {
+            for (let fi = 0; fi < rig.flashMaterials.length; fi++) {
+              const fm = rig.flashMaterials[fi];
+              fm.mat.emissive.copy(fm.baseEmissive);
+              fm.mat.emissiveIntensity = fm.baseEmissive.getHex() === 0 ? 0 : 0.42;
+            }
           }
         }
 
@@ -2461,18 +2914,18 @@ export class IsometricScene {
           rig.aggroRingMat.opacity = Math.min(0.75, pulse);
           const ringScale = 1 + Math.sin(this.elapsedSec * 12) * 0.06;
           rig.aggroRing.scale.setScalar(ringScale);
-        } else {
+        } else if (rig.aggroRingMat.opacity !== 0) {
           rig.aggroRingMat.opacity = 0;
         }
 
         if (unit.isBoss && unit.castState && unit.castState.isAoE) {
-          castingBossInfo = {
-            pos: { x: rig.root.position.x, z: rig.root.position.z },
-            progress:
-              (unit.castState.totalTicks - unit.castState.remainingTicks) /
-              Math.max(1, unit.castState.totalTicks),
-            interruptible: unit.castState.interruptible,
-          };
+          hasCastingBoss = true;
+          this._castingBossScratch.pos.x = rig.root.position.x;
+          this._castingBossScratch.pos.z = rig.root.position.z;
+          this._castingBossScratch.progress =
+            (unit.castState.totalTicks - unit.castState.remainingTicks) /
+            Math.max(1, unit.castState.totalTicks);
+          this._castingBossScratch.interruptible = unit.castState.interruptible;
         }
       }
 
@@ -2482,16 +2935,45 @@ export class IsometricScene {
         rig.root.visible = !isBoardedHero;
       }
 
+      // Push ground contact shadow into single GPU-instanced shadow batch (living, unboarded units only!)
+      if (!isBoardedHero && unit.hp > 0 && shadowIdx < this.maxBatchedShadows) {
+        _dummy.position.set(rig.root.position.x, 0.014, rig.root.position.z);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.setScalar(rig.shadowRadius * 0.78 * rig.root.scale.x);
+        _dummy.updateMatrix();
+        this.batchedShadowMesh.setMatrixAt(shadowIdx, _dummy.matrix);
+        shadowIdx += 1;
+      }
+
       if (isBoardedHero) {
         this.lastKnownPositions.delete(unit.id);
       } else {
-        this.lastKnownPositions.set(unit.id, {
-          x: rig.root.position.x,
-          y: rig.heightOffset,
-          z: rig.root.position.z,
-          unit,
-        });
+        let posRec = this._lastKnownPool.get(unit.id);
+        if (!posRec) {
+          posRec = { x: rig.root.position.x, y: rig.heightOffset, z: rig.root.position.z, unit };
+          this._lastKnownPool.set(unit.id, posRec);
+        } else {
+          posRec.x = rig.root.position.x;
+          posRec.y = rig.heightOffset;
+          posRec.z = rig.root.position.z;
+          posRec.unit = unit;
+        }
+        this.lastKnownPositions.set(unit.id, posRec);
       }
+    }
+
+    // Flush GPU-Batched Hero Resonance Auras (2 draw calls total, zero when inactive!)
+    this.batchedResonanceRings.count = resRingIdx;
+    this.batchedResonanceRings.visible = resRingIdx > 0;
+    if (resRingIdx > 0) {
+      this.batchedResonanceRings.instanceMatrix.needsUpdate = true;
+      if (this.batchedResonanceRings.instanceColor) this.batchedResonanceRings.instanceColor.needsUpdate = true;
+    }
+    this.batchedResonanceOrbs.count = resOrbIdx;
+    this.batchedResonanceOrbs.visible = resOrbIdx > 0;
+    if (resOrbIdx > 0) {
+      this.batchedResonanceOrbs.instanceMatrix.needsUpdate = true;
+      if (this.batchedResonanceOrbs.instanceColor) this.batchedResonanceOrbs.instanceColor.needsUpdate = true;
     }
 
     // Living 5-Man Party Healer low-mana tactical callout
@@ -2508,12 +2990,13 @@ export class IsometricScene {
       }
     }
 
-    this.vfx.updateBossTelegraph(castingBossInfo, this.elapsedSec);
+    this.vfx.updateBossTelegraph(hasCastingBoss ? this._castingBossScratch : null, this.elapsedSec);
 
     // Stage 1: Sync high-contrast GLSL Runic Cast Circles, Rising Spirals & Dynamic Cast Lights
     const activeCastAuras = this._activeCastAuras;
     activeCastAuras.length = 0;
-    for (const unit of allUnits) {
+    for (let ui = 0; ui < allUnits.length; ui++) {
+      const unit = allUnits[ui];
       if (unit.isPlayer && snapshot.warRig?.deployed) continue;
       if (unit.hp > 0 && unit.castState) {
         const rig = this.rigs.get(unit.id);
@@ -2560,12 +3043,12 @@ export class IsometricScene {
         livingCount += 1;
       }
       const invLiving = livingCount > 0 ? 1 / livingCount : 1;
-      const centerX = sumX * invLiving;
-      const centerZ = sumZ * invLiving;
+      this._partyCenterScratch.x = sumX * invLiving;
+      this._partyCenterScratch.z = sumZ * invLiving;
       this.vfx.updateWarbandAuras(
         snapshot.tactical.aegisWallTicks > 0,
         snapshot.tactical.heroismTicks > 0,
-        { x: centerX, z: centerZ },
+        this._partyCenterScratch,
         this.elapsedSec,
       );
       this.syncBattlefieldObjects(snapshot.tactical.objects);
@@ -2656,12 +3139,14 @@ export class IsometricScene {
       }
     }
     if (snapshot.mountsAndPets) {
-      const mc = snapshot.party.find((p) => p.isMainCharacter) ?? snapshot.party[0];
+      const mc = mcUnit;
       const mcRig = mc ? this.rigs.get(mc.id) : undefined;
       if (mc && mcRig) {
+        this._mountPosScratch.x = mcRig.root.position.x;
+        this._mountPosScratch.z = mcRig.root.position.z;
         this.mount3D.sync(
           snapshot.mountsAndPets.stables,
-          { x: mcRig.root.position.x, z: mcRig.root.position.z },
+          this._mountPosScratch,
           mcRig.bodyGroup.rotation.y,
           dt,
           this.elapsedSec,
@@ -2680,12 +3165,14 @@ export class IsometricScene {
     }
     this.siegeGate3D.sync(snapshot.endgame?.activeSiege ?? null, dt);
 
-    // Sync Simulated MMO Fellow Players in 3D (restrained rim-light hero rigs + zero ground rings + optional lightweight capes!)
+    // Sync Simulated MMO Fellow Players in 3D (batched contact shadows + adaptive stride + zero-GC scratch!)
     this.fellowPositions.clear();
     const aliveFellowIds = this._aliveFellowIds;
     aliveFellowIds.clear();
-    const fellows = snapshot.fellowRealm?.players ?? [];
-    for (const fp of fellows) {
+    let fellowIdx = 0;
+    for (let fi = 0; fi < fellows.length; fi++) {
+      const fp = fellows[fi];
+      fellowIdx += 1;
       aliveFellowIds.add(fp.id);
       let entry = this.fellowRigs.get(fp.id);
       if (!entry) {
@@ -2727,6 +3214,7 @@ export class IsometricScene {
           talentPointsAvailable: 0,
         };
         const rig = proceduralRigAdapter.createRig(pseudoUnit, this.shadowTex);
+        rig.shadowDisc.visible = false; // Handled by unified GPU-instanced batchedShadowMesh!
         rig.root.position.set(fp.pos.x, 0, fp.pos.z);
         rig.root.scale.setScalar(0.84);
         rig.selectRing.visible = false;
@@ -2768,34 +3256,64 @@ export class IsometricScene {
         entry.rig.attackSwingTimer = Math.max(0, entry.rig.attackSwingTimer - dt);
       }
 
+      const fdx = entry.rig.root.position.x - focusX;
+      const fdz = entry.rig.root.position.z - focusZ;
+      const fellowStride = computeUnitAnimStride({
+        isPlayer: true,
+        isFellow: true,
+        isBoss: false,
+        isHardTarget: false,
+        isDead: false,
+        distSqToFocus: fdx * fdx + fdz * fdz,
+        tier: this.crowdBudget.tier,
+      });
+      entry.rig.pendingAnimDt += dt;
+      const shouldStepFellow = fellowStride <= 1 || ((this.ambientFrameCounter + fellowIdx) % fellowStride) === 0;
+      const fAnimDt = shouldStepFellow ? entry.rig.pendingAnimDt : 0;
+      if (shouldStepFellow) entry.rig.pendingAnimDt = 0;
+
+      entry.rig.setCastShadowEnabled(
+        shouldCastUnitDynamicShadow({
+          shadowsEnabled,
+          isPlayer: true,
+          isFellow: true,
+          isBoss: false,
+          isHardTarget: false,
+          enemyShadowRank: 0,
+          maxDynamicEnemyShadows: this.crowdBudget.maxDynamicEnemyShadows,
+        }),
+      );
+
       if (entry.rig.glbAnim) {
         const targetFellowSeatY = fp.mounted ? WORLD_SCALE_METRICS.MOUNT_RIDER_SEAT_Y : 0;
         entry.rig.bodyGroup.position.y = THREE.MathUtils.damp(entry.rig.bodyGroup.position.y, targetFellowSeatY, 12, dt);
-        const fState =
-          entry.rig.attackSwingTimer > 0
-            ? entry.rig.glbIsRanged
-              ? 'ATTACK_RANGED'
-              : entry.rig.glbIsCaster
-                ? 'CAST'
-                : 'ATTACK_MELEE'
-            : isMoving && !fp.mounted
-              ? 'RUN'
-              : 'IDLE';
-        entry.rig.glbAnim.playState(fState, entry.rig.glbIsDualWield, dt);
-        entry.rig.glbAnim.update(dt);
-      } else {
+        if (shouldStepFellow) {
+          const fState =
+            entry.rig.attackSwingTimer > 0
+              ? entry.rig.glbIsRanged
+                ? 'ATTACK_RANGED'
+                : entry.rig.glbIsCaster
+                  ? 'CAST'
+                  : 'ATTACK_MELEE'
+              : isMoving && !fp.mounted
+                ? 'RUN'
+                : 'IDLE';
+          entry.rig.glbAnim.playState(fState, entry.rig.glbIsDualWield, fAnimDt);
+          entry.rig.glbAnim.update(fAnimDt);
+        }
+      } else if (shouldStepFellow) {
         const bob = Math.abs(Math.sin(entry.rig.walkPhase)) * Math.min(0.11, mDist * 1.2 + 0.02);
         entry.rig.bodyGroup.position.y = bob + (fp.mounted ? 0.96 : 0);
         const stride = isMoving ? Math.sin(entry.rig.walkPhase * 1.45) * 0.46 : 0;
         if (entry.rig.leftLegPivot && entry.rig.rightLegPivot) {
-          entry.rig.leftLegPivot.rotation.x = fp.mounted ? -0.42 : THREE.MathUtils.lerp(entry.rig.leftLegPivot.rotation.x, stride, dt * 12);
-          entry.rig.rightLegPivot.rotation.x = fp.mounted ? -0.42 : THREE.MathUtils.lerp(entry.rig.rightLegPivot.rotation.x, -stride, dt * 12);
+          entry.rig.leftLegPivot.rotation.x = fp.mounted ? -0.42 : THREE.MathUtils.lerp(entry.rig.leftLegPivot.rotation.x, stride, fAnimDt * 12);
+          entry.rig.rightLegPivot.rotation.x = fp.mounted ? -0.42 : THREE.MathUtils.lerp(entry.rig.rightLegPivot.rotation.x, -stride, fAnimDt * 12);
         }
         if (entry.rig.attackSwingTimer > 0) {
           const swingT = Math.sin((entry.rig.attackSwingTimer / 0.24) * Math.PI);
           if (entry.rig.rightArmPivot) entry.rig.rightArmPivot.rotation.x = -swingT * 1.25;
         } else if (entry.rig.rightArmPivot) {
-          entry.rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(entry.rig.rightArmPivot.rotation.x, -stride * 0.35, dt * 10);
+          entry.rig.rightArmPivot.rotation.x = THREE.MathUtils.lerp(entry.rig.rightArmPivot.rotation.x, -stride * 0.35, fAnimDt * 10);
         }
       }
       entry.cape.update(
@@ -2804,30 +3322,48 @@ export class IsometricScene {
         entry.rig.root.position.x,
         entry.rig.root.position.z,
         entry.rig.bodyGroup.rotation.y,
-        !this.currentBudget.enableFellowVerletCape,
+        !this.currentBudget.enableFellowVerletCape || this.crowdBudget.tier === 'EXTREME_SWARM',
       );
+      this._fellowStablesScratch.mounted = fp.mounted;
+      this._fellowStablesScratch.activeMountId =
+        fp.classId === 'DAWNBRINGER' ? 'royal_armored_destrier' : 'irondeep_ram';
+      this._fellowPosScratch.x = entry.rig.root.position.x;
+      this._fellowPosScratch.z = entry.rig.root.position.z;
       entry.mount.sync(
-        {
-          mounted: fp.mounted,
-          activeMountId: fp.classId === 'DAWNBRINGER' ? 'royal_armored_destrier' : 'irondeep_ram',
-          unlockedMountIds: ['royal_armored_destrier', 'irondeep_ram'],
-          barding: { SADDLE: 1, BARDING_ARMOR: 1, HORSESHOES: 1 },
-          chargeCooldownTicks: 0,
-          chargeActiveTicks: 0,
-          totalCavalryCharges: 0,
-        },
-        { x: entry.rig.root.position.x, z: entry.rig.root.position.z },
+        this._fellowStablesScratch,
+        this._fellowPosScratch,
         entry.rig.bodyGroup.rotation.y,
         dt,
         this.elapsedSec,
       );
 
-      this.fellowPositions.set(fp.id, {
-        x: entry.rig.root.position.x,
-        y: entry.rig.heightOffset + (fp.mounted ? 0.95 : 0.1),
-        z: entry.rig.root.position.z,
-        fellow: fp,
-      });
+      // Push fellow ground contact shadow into unified single-draw-call InstancedMesh!
+      if (shadowIdx < this.maxBatchedShadows) {
+        _dummy.position.set(entry.rig.root.position.x, 0.014, entry.rig.root.position.z);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.setScalar(entry.rig.shadowRadius * 0.76 * entry.rig.root.scale.x);
+        _dummy.updateMatrix();
+        this.batchedShadowMesh.setMatrixAt(shadowIdx, _dummy.matrix);
+        shadowIdx += 1;
+      }
+
+      let fRec = this._fellowPosPool.get(fp.id);
+      if (!fRec) {
+        fRec = {
+          x: entry.rig.root.position.x,
+          y: entry.rig.heightOffset + (fp.mounted ? 0.95 : 0.1),
+          z: entry.rig.root.position.z,
+          fellow: fp,
+        };
+        this._fellowPosPool.set(fp.id, fRec);
+      } else {
+        fRec.x = entry.rig.root.position.x;
+        fRec.y = entry.rig.heightOffset + (fp.mounted ? 0.95 : 0.1);
+        fRec.z = entry.rig.root.position.z;
+        fRec.fellow = fp;
+      }
+      this.fellowPositions.set(fp.id, fRec);
+
       this.tramplersBuffer.push({
         x: entry.rig.root.position.x,
         z: entry.rig.root.position.z,
@@ -2843,11 +3379,21 @@ export class IsometricScene {
         entry.cape.dispose();
         entry.mount.dispose();
         this.fellowRigs.delete(id);
+        this._fellowPosPool.delete(id);
       }
     }
 
+    // Flush unified GPU-instanced contact shadows (1 draw call total for ALL units!)
+    this.lastBatchedShadowCount = shadowIdx;
+    this.batchedShadowMesh.count = shadowIdx;
+    this.batchedShadowMesh.visible = shadowIdx > 0;
+    if (shadowIdx > 0) {
+      this.batchedShadowMesh.instanceMatrix.needsUpdate = true;
+    }
+
     if (!snapshot.warRig?.deployed) {
-      for (const h of snapshot.party) {
+      for (let i = 0; i < snapshot.party.length; i++) {
+        const h = snapshot.party[i];
         if (h.hp <= 0) continue;
         const r = this.rigs.get(h.id);
         if (r && this.tramplersBuffer.length < 8) {
@@ -2865,6 +3411,7 @@ export class IsometricScene {
     for (const [id, rig] of this.rigs.entries()) {
       if (!presentIds.has(id)) {
         this.rigs.delete(id);
+        this._lastKnownPool.delete(id);
         const poolKey = this.rigPoolKeyByUnitId.get(id);
         this.rigPoolKeyByUnitId.delete(id);
         if (poolKey) {
@@ -2873,10 +3420,13 @@ export class IsometricScene {
             bucket = [];
             this.enemyRigPool.set(poolKey, bucket);
           }
-          if (bucket.length < 4) {
+          // High-crowd pool cap: 12 per archetype, 48 global (eliminates wave spawn/despawn hitches!)
+          if (bucket.length < 12 && this.pooledEnemyTotal < 48) {
             rig.root.visible = false;
             rig.aggroRingMat.opacity = 0;
+            rig.pendingAnimDt = 0;
             bucket.push(rig);
+            this.pooledEnemyTotal += 1;
             continue;
           }
         }
@@ -2899,11 +3449,18 @@ export class IsometricScene {
     renderBridge.cameraAzimuth = this.cameraAzimuth;
 
     const aspect = this.width / Math.max(1, this.height);
-    this.camera.left = (-this.frustumSize * aspect) / 2;
-    this.camera.right = (this.frustumSize * aspect) / 2;
-    this.camera.top = this.frustumSize / 2;
-    this.camera.bottom = -this.frustumSize / 2;
-    this.camera.updateProjectionMatrix();
+    if (
+      Math.abs(this.frustumSize - this.lastProjFrustum) > 0.0005 ||
+      Math.abs(aspect - this.lastProjAspect) > 0.0005
+    ) {
+      this.lastProjFrustum = this.frustumSize;
+      this.lastProjAspect = aspect;
+      this.camera.left = (-this.frustumSize * aspect) / 2;
+      this.camera.right = (this.frustumSize * aspect) / 2;
+      this.camera.top = this.frustumSize / 2;
+      this.camera.bottom = -this.frustumSize / 2;
+      this.camera.updateProjectionMatrix();
+    }
 
     if (renderBridge.screen === 'title') {
       // Atmospheric Live World Camera gently orbiting with the 5 heroes framed in the right 2/3
@@ -2974,9 +3531,10 @@ export class IsometricScene {
   private updateAmbientProps(): void {
     this.ambientFrameCounter += 1;
     const isEvenFrame = (this.ambientFrameCounter & 1) === 0;
+    const moteStride = Math.max(2, this.crowdBudget.ambientMoteUpdateStride);
 
-    // Floating fireflies / snowflakes / embers (30Hz update stride halves matrix upload overhead!)
-    if (isEvenFrame) {
+    // Floating fireflies / snowflakes / embers (crowd-adaptive stride cuts matrix uploads!)
+    if ((this.ambientFrameCounter % moteStride) === 0) {
       const activeMoteCount = this.motesInstanced.count;
       for (let i = 0; i < activeMoteCount; i++) {
         const m = this.moteOffsets[i];
@@ -3077,138 +3635,148 @@ export class IsometricScene {
   private syncBattlefieldObjects(objects: BattlefieldObject[]): void {
     const aliveIds = this._aliveObjIds;
     aliveIds.clear();
-    for (const obj of objects) {
+    for (let oi = 0; oi < objects.length; oi++) {
+      const obj = objects[oi];
       aliveIds.add(obj.id);
       let entry = this.worldObjectMeshes.get(obj.id);
       if (!entry) {
-        const g = new THREE.Group();
-        g.position.set(obj.x, 0, obj.z);
-        g.userData.battlefieldObjectId = obj.id;
-
-        const accentHex =
-          obj.kind === 'TREASURE_CHEST'
-            ? 0xffd75e
-            : obj.kind === 'ANCIENT_RUNIC_CHEST'
-              ? 0x38bdf8
-              : obj.kind === 'CARAVAN_RESCUE'
-                ? 0x4ade80
-                : obj.kind === 'SHRINE_FRENZY'
-                  ? 0xff5a1f
-                  : obj.kind === 'SHRINE_AEGIS'
-                    ? 0x38bdf8
-                    : 0x4ade80;
-
-        // Grounded runic ring (crisp without blinding additive flare)
-        const ring = new THREE.Mesh(
-          new THREE.PlaneGeometry(1.18, 1.18),
-          new THREE.MeshBasicMaterial({
-            map: this.worldSigilTex,
-            color: accentHex,
-            transparent: true,
-            opacity: 0.36,
-            blending: THREE.NormalBlending,
-            depthWrite: false,
-          }),
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.04;
-        g.add(ring);
-
-        // Slender crystalline vertical light shaft + fine luminous core filament (refined & never bulky!)
-        const beacon = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.018, 0.085, 3.2, 10, 1, true),
-          new THREE.MeshBasicMaterial({
-            color: accentHex,
-            transparent: true,
-            opacity: 0.22,
-            blending: THREE.AdditiveBlending,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        );
-        beacon.position.y = 1.62;
-        g.add(beacon);
-
-        const beaconCore = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.006, 0.026, 2.8, 8, 1, true),
-          new THREE.MeshBasicMaterial({
-            color: 0xfffbeb,
-            transparent: true,
-            opacity: 0.42,
-            blending: THREE.AdditiveBlending,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        );
-        beaconCore.position.y = 1.42;
-        g.add(beaconCore);
-
-        let core: THREE.Object3D;
-        if (
-          obj.kind === 'TREASURE_CHEST' ||
-          obj.kind === 'ANCIENT_RUNIC_CHEST' ||
-          obj.kind === 'CARAVAN_RESCUE'
-        ) {
-          // Authentic KayKit Dungeon Remastered Golden Treasure Chest / Ancient Runic Chest / Supply Caravan!
-          const chest = new THREE.Group();
-          const fallbackChest = new THREE.Group();
-          chest.add(fallbackChest);
-
-          const woodMat = makeSotaMaterial(
-            obj.kind === 'ANCIENT_RUNIC_CHEST' ? 0x1e3a5f : 0x5a3216,
-            0.78,
-            0.12,
-            'WOOD_CRACK',
-            obj.kind === 'ANCIENT_RUNIC_CHEST' ? 0x0284c7 : undefined,
-            obj.kind === 'ANCIENT_RUNIC_CHEST' ? 0.35 : 0,
-            'PROP',
-          );
-          const goldMat = makeSotaMaterial(0xf4c44e, 0.22, 0.9, 'PLATE', 0x996515, 0.25, 'HERO');
-          const body = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.38, 0.44), woodMat);
-          body.position.y = 0.19;
-          body.castShadow = true;
-          fallbackChest.add(body);
-          const clasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), goldMat);
-          clasp.position.set(0, 0.35, 0.24);
-          fallbackChest.add(clasp);
-
-          void loadRealGlb(obj.kind === 'CARAVAN_RESCUE' ? 'prop_banner_blue' : 'prop_chest_gold').then((gltf) => {
-            if (!gltf) return;
-            const inst = instantiateNormalizedGlb(gltf, {
-              targetHeight: obj.kind === 'CARAVAN_RESCUE' ? 1.85 : 0.78,
-              rimProfile: 'HERO',
-            });
-            fallbackChest.visible = false;
-            chest.add(inst.wrapper);
-            noteActiveGlb('prop', 1);
-          });
-
-          g.add(chest);
-          core = chest;
+        // Reuse pooled visual node by kind (ZERO runtime geometry/material churn on chest/shrine respawn!)
+        const poolBucket = this.worldObjectPool.get(obj.kind);
+        if (poolBucket && poolBucket.length > 0) {
+          entry = poolBucket.pop()!;
+          entry.group.position.set(obj.x, 0, obj.z);
+          entry.group.userData.battlefieldObjectId = obj.id;
+          entry.group.visible = true;
+          this.worldObjectMeshes.set(obj.id, entry);
         } else {
-          const shrine = new THREE.Group();
-          const pedMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.72, metalness: 0.22 });
-          const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.62, 0.9, 6), pedMat);
-          ped.position.y = 0.45;
-          ped.castShadow = true;
-          shrine.add(ped);
-          const gemMat = new THREE.MeshStandardMaterial({
-            color: accentHex,
-            emissive: accentHex,
-            emissiveIntensity: 1.1,
-            roughness: 0.14,
-            metalness: 0.35,
-          });
-          const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), gemMat);
-          gem.position.y = 1.45;
-          shrine.add(gem);
-          g.add(shrine);
-          core = gem;
-        }
+          const g = new THREE.Group();
+          g.position.set(obj.x, 0, obj.z);
+          g.userData.battlefieldObjectId = obj.id;
 
-        this.scene.add(g);
-        entry = { group: g, core, ring, kind: obj.kind };
-        this.worldObjectMeshes.set(obj.id, entry);
+          const accentHex =
+            obj.kind === 'TREASURE_CHEST'
+              ? 0xffd75e
+              : obj.kind === 'ANCIENT_RUNIC_CHEST'
+                ? 0x38bdf8
+                : obj.kind === 'CARAVAN_RESCUE'
+                  ? 0x4ade80
+                  : obj.kind === 'SHRINE_FRENZY'
+                    ? 0xff5a1f
+                    : obj.kind === 'SHRINE_AEGIS'
+                      ? 0x38bdf8
+                      : 0x4ade80;
+
+          // Grounded runic ring (shared PlaneGeometry from geometryPool)
+          const ring = new THREE.Mesh(
+            getSharedPlaneGeo(1.18, 1.18),
+            new THREE.MeshBasicMaterial({
+              map: this.worldSigilTex,
+              color: accentHex,
+              transparent: true,
+              opacity: 0.36,
+              blending: THREE.NormalBlending,
+              depthWrite: false,
+            }),
+          );
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.y = 0.04;
+          g.add(ring);
+
+          // Slender crystalline vertical light shaft + fine luminous core filament (shared CylinderGeometry!)
+          const beacon = new THREE.Mesh(
+            getSharedCylinderGeo(0.018, 0.085, 3.2, 10, 1, true),
+            new THREE.MeshBasicMaterial({
+              color: accentHex,
+              transparent: true,
+              opacity: 0.22,
+              blending: THREE.AdditiveBlending,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            }),
+          );
+          beacon.position.y = 1.62;
+          g.add(beacon);
+
+          const beaconCore = new THREE.Mesh(
+            getSharedCylinderGeo(0.006, 0.026, 2.8, 8, 1, true),
+            new THREE.MeshBasicMaterial({
+              color: 0xfffbeb,
+              transparent: true,
+              opacity: 0.42,
+              blending: THREE.AdditiveBlending,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            }),
+          );
+          beaconCore.position.y = 1.42;
+          g.add(beaconCore);
+
+          let core: THREE.Object3D;
+          if (
+            obj.kind === 'TREASURE_CHEST' ||
+            obj.kind === 'ANCIENT_RUNIC_CHEST' ||
+            obj.kind === 'CARAVAN_RESCUE'
+          ) {
+            const chest = new THREE.Group();
+            const fallbackChest = new THREE.Group();
+            chest.add(fallbackChest);
+
+            const woodMat = makeSotaMaterial(
+              obj.kind === 'ANCIENT_RUNIC_CHEST' ? 0x1e3a5f : 0x5a3216,
+              0.78,
+              0.12,
+              'WOOD_CRACK',
+              obj.kind === 'ANCIENT_RUNIC_CHEST' ? 0x0284c7 : undefined,
+              obj.kind === 'ANCIENT_RUNIC_CHEST' ? 0.35 : 0,
+              'PROP',
+            );
+            const goldMat = makeSotaMaterial(0xf4c44e, 0.22, 0.9, 'PLATE', 0x996515, 0.25, 'HERO');
+            const body = new THREE.Mesh(getSharedBoxGeo(0.64, 0.38, 0.44), woodMat);
+            body.position.y = 0.19;
+            body.castShadow = true;
+            fallbackChest.add(body);
+            const clasp = new THREE.Mesh(getSharedOctaGeo(0.068, 0), goldMat);
+            clasp.position.set(0, 0.35, 0.24);
+            fallbackChest.add(clasp);
+
+            void loadRealGlb(obj.kind === 'CARAVAN_RESCUE' ? 'prop_banner_blue' : 'prop_chest_gold').then((gltf) => {
+              if (!gltf) return;
+              const inst = instantiateNormalizedGlb(gltf, {
+                targetHeight: obj.kind === 'CARAVAN_RESCUE' ? 1.85 : 0.78,
+                rimProfile: 'HERO',
+              });
+              fallbackChest.visible = false;
+              chest.add(inst.wrapper);
+              noteActiveGlb('prop', 1);
+            });
+
+            g.add(chest);
+            core = chest;
+          } else {
+            const shrine = new THREE.Group();
+            const pedMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.72, metalness: 0.22 });
+            const ped = new THREE.Mesh(getSharedCylinderGeo(0.42, 0.62, 0.9, 6), pedMat);
+            ped.position.y = 0.45;
+            ped.castShadow = true;
+            shrine.add(ped);
+            const gemMat = new THREE.MeshStandardMaterial({
+              color: accentHex,
+              emissive: accentHex,
+              emissiveIntensity: 1.1,
+              roughness: 0.14,
+              metalness: 0.35,
+            });
+            const gem = new THREE.Mesh(getSharedOctaGeo(0.42, 0), gemMat);
+            gem.position.y = 1.45;
+            shrine.add(gem);
+            g.add(shrine);
+            core = gem;
+          }
+
+          this.scene.add(g);
+          entry = { group: g, core, ring, kind: obj.kind };
+          this.worldObjectMeshes.set(obj.id, entry);
+        }
       }
 
       entry.ring.rotation.z = this.elapsedSec * 1.4;
@@ -3228,26 +3796,37 @@ export class IsometricScene {
 
     for (const [id, entry] of this.worldObjectMeshes.entries()) {
       if (!aliveIds.has(id)) {
-        this.scene.remove(entry.group);
-        entry.group.traverse((o) => {
-          if (o instanceof THREE.Mesh) {
-            safeDisposeGeometry(o.geometry);
-            safeDisposeMaterial(o.material);
-          }
-        });
         this.worldObjectMeshes.delete(id);
+        let poolBucket = this.worldObjectPool.get(entry.kind);
+        if (!poolBucket) {
+          poolBucket = [];
+          this.worldObjectPool.set(entry.kind, poolBucket);
+        }
+        if (poolBucket.length < 4) {
+          entry.group.visible = false;
+          entry.group.userData.battlefieldObjectId = undefined;
+          poolBucket.push(entry);
+        } else {
+          this.scene.remove(entry.group);
+          entry.group.traverse((o) => {
+            if (o instanceof THREE.Mesh) {
+              safeDisposeGeometry(o.geometry);
+              safeDisposeMaterial(o.material);
+            }
+          });
+        }
       }
     }
   }
 
   private updateLootBeams(dt: number): void {
-    for (let i = this.activeLootBeams.length - 1; i >= 0; i--) {
-      const b = this.activeLootBeams[i];
+    for (let i = 0; i < this.lootBeamPool.length; i++) {
+      const b = this.lootBeamPool[i];
+      if (!b.active) continue;
       b.age += dt;
       if (b.age >= b.maxAge) {
-        this.scene.remove(b.mesh);
-        b.mat.dispose();
-        this.activeLootBeams.splice(i, 1);
+        b.active = false;
+        b.mesh.visible = false;
         continue;
       }
       if (b.mat.uniforms.uTime) {
@@ -3288,8 +3867,10 @@ export class IsometricScene {
     if (this.disposed) return;
 
     const now = performance.now();
-    const rawDt = (now - this.lastTimeMs) / 1000;
+    const rawFrameMs = now - this.lastTimeMs;
+    const rawDt = rawFrameMs / 1000;
     this.lastTimeMs = now;
+    this.emaFrameMs = updateEmaFrameMs(this.emaFrameMs, rawFrameMs);
     const clampedDt = Math.min(Math.max(rawDt, 0.001), 0.14);
 
     // Tactile micro-hitstop on critical strikes / warband ultimates
@@ -3325,6 +3906,21 @@ export class IsometricScene {
     this.updateCamera(clampedDt);
 
     this.bloomPipeline.render();
+
+    // Non-UI read-only render batching snapshot for automated verification
+    if (this.ambientFrameCounter === 1 || (this.ambientFrameCounter & 3) === 0) {
+      (window as unknown as Record<string, unknown>).__RENDER_BATCH_STATS__ = {
+        drawCalls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        geometries: this.renderer.info.memory.geometries,
+        activeEnemies: this.lastActiveEnemyCount,
+        pooledEnemies: this.pooledEnemyTotal,
+        batchedShadows: this.lastBatchedShadowCount,
+        crowdTier: this.crowdBudget.tier,
+        emaFrameMs: Number(this.emaFrameMs.toFixed(2)),
+        vfxBatch: this.vfx.getBatchStats(),
+      };
+    }
 
     this.fctLayer.update(
       dt,
@@ -3538,9 +4134,26 @@ export class IsometricScene {
       }
     }
     this.enemyRigPool.clear();
+    this.pooledEnemyTotal = 0;
     this.rigPoolKeyByUnitId.clear();
     for (const cape of this.heroVerletCapes.values()) cape.dispose();
     this.heroVerletCapes.clear();
+
+    if (this.batchedShadowMesh) {
+      this.scene.remove(this.batchedShadowMesh);
+      this.batchedShadowMesh.geometry.dispose();
+      (this.batchedShadowMesh.material as THREE.Material).dispose();
+    }
+    if (this.batchedResonanceRings) {
+      this.scene.remove(this.batchedResonanceRings);
+      (this.batchedResonanceRings.material as THREE.Material).dispose();
+    }
+    if (this.batchedResonanceOrbs) {
+      this.scene.remove(this.batchedResonanceOrbs);
+      (this.batchedResonanceOrbs.material as THREE.Material).dispose();
+    }
+    this.resonanceRingGeo.dispose();
+
     for (const fr of this.fellowRigs.values()) {
       this.scene.remove(fr.rig.root);
       this.scene.remove(fr.mount.root);
@@ -3549,6 +4162,8 @@ export class IsometricScene {
       fr.mount.dispose();
     }
     this.fellowRigs.clear();
+    this._lastKnownPool.clear();
+    this._fellowPosPool.clear();
     this.cinematicVfx?.dispose();
     this.interactiveGrass?.dispose();
     this.cathedralRays?.dispose();
@@ -3559,16 +4174,34 @@ export class IsometricScene {
     this.siegeGate3D?.dispose();
     this.worldHorizon?.dispose();
     this.bloomPipeline?.dispose();
-    for (const beam of this.activeLootBeams) {
+    for (const beam of this.lootBeamPool) {
       this.scene.remove(beam.mesh);
       beam.mat.dispose();
     }
-    this.activeLootBeams = [];
+    this.lootBeamPool = [];
     this.lootBeamGeo.dispose();
     for (const entry of this.worldObjectMeshes.values()) {
       this.scene.remove(entry.group);
+      entry.group.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          safeDisposeGeometry(o.geometry);
+          safeDisposeMaterial(o.material);
+        }
+      });
     }
     this.worldObjectMeshes.clear();
+    for (const bucket of this.worldObjectPool.values()) {
+      for (const entry of bucket) {
+        this.scene.remove(entry.group);
+        entry.group.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            safeDisposeGeometry(o.geometry);
+            safeDisposeMaterial(o.material);
+          }
+        });
+      }
+    }
+    this.worldObjectPool.clear();
     this.worldSigilTex?.dispose();
     this.vfx.dispose();
     this.fctLayer.dispose();

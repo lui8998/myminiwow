@@ -122,6 +122,7 @@ export const WavePacingStrip: React.FC = () => {
 export const CampRespiteOverlay: React.FC = () => {
   const snapshot = useGameStore((s) => s.snapshot);
   const lang = useGameStore((s) => s.lang);
+  const activeModal = useGameStore((s) => s.activeModal);
   const setActiveModal = useGameStore((s) => s.setActiveModal);
   const equipBestAll = useGameStore((s) => s.equipBestAll);
   const repairAllEquipment = useGameStore((s) => s.repairAllEquipment);
@@ -130,7 +131,7 @@ export const CampRespiteOverlay: React.FC = () => {
   const setWavePacingConfig = useGameStore((s) => s.setWavePacingConfig);
   const gatherZoneEcology = useGameStore((s) => s.gatherZoneEcology);
 
-  if (!snapshot?.wavePacing?.inRespite) return null;
+  if (!snapshot?.wavePacing?.inRespite || activeModal) return null;
 
   const wp = snapshot.wavePacing;
   const isZh = lang === 'zh';

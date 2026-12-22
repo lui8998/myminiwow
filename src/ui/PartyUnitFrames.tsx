@@ -15,6 +15,7 @@ interface HeroCardProps {
   hero: UnitState;
   lang: Locale;
   selected: boolean;
+  isMainTank: boolean;
   hasAggro: boolean;
   overThreat: boolean;
   onSelect: () => void;
@@ -24,6 +25,7 @@ const HeroFrameCard: React.FC<HeroCardProps> = React.memo(({
   hero,
   lang,
   selected,
+  isMainTank,
   hasAggro,
   overThreat,
   onSelect,
@@ -104,10 +106,18 @@ const HeroFrameCard: React.FC<HeroCardProps> = React.memo(({
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-1 mb-0.5">
           <span
-            className="text-[11px] font-bold truncate leading-tight"
+            className="text-[11px] font-bold truncate leading-tight flex items-center gap-1"
             style={{ color: classDef?.color ?? '#ece6d8' }}
           >
-            {heroDisplayName}
+            {isMainTank && (
+              <span
+                title={lang === 'zh' ? '主坦 · 橙色大饼标记' : 'Main Tank · Orange Circle'}
+                className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-gradient-to-br from-[#fef08a] via-[#f97316] to-[#c2410c] border border-[#431407] shrink-0 shadow-[0_0_6px_rgba(249,115,22,0.85)]"
+              >
+                <span className="w-1.5 h-1.5 rounded-full border border-[#fef9c3]" />
+              </span>
+            )}
+            <span className="truncate">{heroDisplayName}</span>
           </span>
           <div className="flex items-center gap-1 shrink-0 text-[9px] font-mono-nums">
             {overThreat ? (
@@ -185,6 +195,11 @@ export const PartyUnitFrames: React.FC = React.memo(() => {
     if (e.hp > 0 && e.currentTargetId) targetedSet.add(e.currentTargetId);
   }
 
+  const mainTankId =
+    snapshot.party.find((p) => p.hp > 0 && p.role === 'TANK' && p.isMainCharacter)?.id ??
+    snapshot.party.find((p) => p.hp > 0 && p.role === 'TANK')?.id ??
+    null;
+
   return (
     <div
       data-testid="party-unit-frames"
@@ -199,6 +214,7 @@ export const PartyUnitFrames: React.FC = React.memo(() => {
             hero={hero}
             lang={lang}
             selected={hero.id === selectedHeroId}
+            isMainTank={hero.id === mainTankId}
             hasAggro={hasAggro}
             overThreat={overThreat}
             onSelect={() => selectHero(hero.id)}

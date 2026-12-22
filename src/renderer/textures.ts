@@ -577,10 +577,10 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 5, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(2, 4, 9, 0.96)');
-  grad.addColorStop(0.5, 'rgba(4, 7, 13, 0.78)');
-  grad.addColorStop(0.8, 'rgba(5, 8, 14, 0.36)');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(4, 8, 14, 0.82)');
+  grad.addColorStop(0.36, 'rgba(4, 8, 14, 0.48)');
+  grad.addColorStop(0.68, 'rgba(4, 8, 14, 0.14)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
