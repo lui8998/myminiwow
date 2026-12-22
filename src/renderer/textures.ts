@@ -30,19 +30,19 @@ export const THEME_PALETTES: Record<RealmTheme, ThemePalette> = {
     skyZenith: 0x1b3a63,
     skyHorizon: 0x76a8c4,
     sunGlow: 0xffe6a3,
-    waterColor: 0x36a2d4,
+    waterColor: 0x1b5c7a,
     fogHex: 0x2e4d6b,
     fogDensity: 0.0072,
-    groundBase: '#456f3a',
-    groundPatchA: '#5f8f48',
-    groundPatchB: '#31542c',
-    stoneEdge: 0x695e4f,
-    foliageA: '#2e6a34' as unknown as number, // replaced below
-    foliageB: 0x5c9e44,
+    groundBase: '#2f492b',
+    groundPatchA: '#3d5c35',
+    groundPatchB: '#21361e',
+    stoneEdge: 0x524a3f,
+    foliageA: 0x244d28,
+    foliageB: 0x3e6b33,
     sunColor: 0xffe4ad,
     sunIntensity: 2.35,
     hemiSky: 0x9ed8f5,
-    hemiGround: 0x473d2e,
+    hemiGround: 0x3a3125,
     crystalColor: 0x56cfe1,
     moteColor: 0xffe999,
     bannerColor: 0x1d4ed8,
@@ -55,12 +55,12 @@ export const THEME_PALETTES: Record<RealmTheme, ThemePalette> = {
     waterColor: 0x457b80,
     fogHex: 0x4d3422,
     fogDensity: 0.0085,
-    groundBase: '#8c6f37',
-    groundPatchA: '#ad8942',
-    groundPatchB: '#6b5328',
-    stoneEdge: 0x735e46,
-    foliageA: 0xa6822d,
-    foliageB: 0xd19c38,
+    groundBase: '#5c4a28',
+    groundPatchA: '#725b31',
+    groundPatchB: '#45371d',
+    stoneEdge: 0x65533e,
+    foliageA: 0x8a6d2b,
+    foliageB: 0xac8336,
     sunColor: 0xffcf7a,
     sunIntensity: 2.45,
     hemiSky: 0xf7b267,
@@ -77,12 +77,12 @@ export const THEME_PALETTES: Record<RealmTheme, ThemePalette> = {
     waterColor: 0x168075,
     fogHex: 0x16382f,
     fogDensity: 0.009,
-    groundBase: '#27593b',
-    groundPatchA: '#36754f',
-    groundPatchB: '#1c402b',
-    stoneEdge: 0x4b5c50,
-    foliageA: 0x1c7346,
-    foliageB: 0x3aa35c,
+    groundBase: '#244a34',
+    groundPatchA: '#306144',
+    groundPatchB: '#183625',
+    stoneEdge: 0x455349,
+    foliageA: 0x1b5e3c,
+    foliageB: 0x32824e,
     sunColor: 0xe6f7cc,
     sunIntensity: 2.2,
     hemiSky: 0x7ae0ad,
@@ -99,12 +99,12 @@ export const THEME_PALETTES: Record<RealmTheme, ThemePalette> = {
     waterColor: 0x2d7ab8,
     fogHex: 0x253e63,
     fogDensity: 0.0085,
-    groundBase: '#bdd4e8',
-    groundPatchA: '#e0eef9',
-    groundPatchB: '#91b0cc',
-    stoneEdge: 0x566c82,
-    foliageA: 0x2c5c6e,
-    foliageB: 0x5891a6,
+    groundBase: '#9db4c9',
+    groundPatchA: '#b8ccdf',
+    groundPatchB: '#7a95b0',
+    stoneEdge: 0x4f6378,
+    foliageA: 0x295263,
+    foliageB: 0x4d7d91,
     sunColor: 0xe8f6ff,
     sunIntensity: 2.2,
     hemiSky: 0xc2ecff,
@@ -577,9 +577,10 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.76)');
-  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.36)');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 5, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(2, 4, 9, 0.96)');
+  grad.addColorStop(0.5, 'rgba(4, 7, 13, 0.78)');
+  grad.addColorStop(0.8, 'rgba(5, 8, 14, 0.36)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);

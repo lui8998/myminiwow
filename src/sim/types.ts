@@ -22,6 +22,13 @@ import type {
 import type { DawnLogsEncounterReport, DawnLogsState } from './systems/wclCombatParser';
 import type { AuctionHouseState } from './systems/auctionHouseSim';
 import type { FellowRealmState } from './systems/fellowPlayersEngine';
+import type { WavePacingState, WaveShrineBuffId } from './systems/wavePacingEngine';
+import type {
+  ElementalReactionId,
+  PlayabilityState,
+  RunSynergyTag,
+  WarbandStance,
+} from './systems/playabilityEngine';
 import type { PartyRunewordAuras, RuneId, TitanRelicsState } from './titanRelicsEngine';
 
 export type Role = 'TANK' | 'HEALER' | 'DPS';
@@ -50,9 +57,14 @@ export type EquipSlot =
   | 'MainHand'
   | 'OffHand'
   | 'Head'
+  | 'Shoulders'
+  | 'Cloak'
   | 'Chest'
   | 'Hands'
+  | 'Waist'
   | 'Legs'
+  | 'Feet'
+  | 'Ring'
   | 'Trinket';
 
 export type AutoSalvageThreshold = 'NONE' | 'POOR' | 'COMMON' | 'UNCOMMON' | 'RARE';
@@ -220,8 +232,11 @@ export interface PartySynergySummary {
 export type GambitTargetSelector =
   | 'CURRENT_TARGET'
   | 'HIGHEST_THREAT_LOOSE_ENEMY' // Enemy not targeting Tank (for Taunt)
+  | 'SECONDARY_THREAT_ENEMY'     // Un-CC'd secondary mob needing Tab-Tank threat
+  | 'CC_CANDIDATE_ENEMY'         // Secondary non-boss add for Polymorph / Sap / Freezing Trap
   | 'CASTING_ENEMY'              // Enemy currently channeling interruptible spell
   | 'LOWEST_HP_ALLY'
+  | 'TRIAGE_ALLY'                // Weighted Classic Healer triage (Tank/Aggro urgency)
   | 'TANK_ALLY'
   | 'SELF';
 
@@ -231,7 +246,11 @@ export type GambitCondition =
   | { type: 'RESOURCE_ABOVE'; threshold: number }
   | { type: 'TARGET_IS_CASTING' }
   | { type: 'MISSING_BUFF'; buffId: string }
-  | { type: 'ENEMY_COUNT_AT_LEAST'; count: number };
+  | { type: 'ENEMY_COUNT_AT_LEAST'; count: number }
+  | { type: 'THREAT_PCT_ABOVE'; threshold: number }
+  | { type: 'SELF_HAS_AGGRO' }
+  | { type: 'PARTY_INJURED_AT_LEAST'; count: number; hpPct: number }
+  | { type: 'NO_CC_ACTIVE' };
 
 export interface GambitRule {
   id: string;
@@ -240,6 +259,8 @@ export interface GambitRule {
   condition: GambitCondition;
   skillId: string;
 }
+
+export type CrowdControlKind = 'INCAPACITATE' | 'ROOT' | 'STUN';
 
 export interface ActiveBuff {
   id: string;
@@ -256,6 +277,10 @@ export interface ActiveBuff {
   damageTakenMult?: number;
   dodgeBonus?: number;
   threatMult?: number;
+  ccKind?: CrowdControlKind;
+  breakOnDamage?: boolean;
+  threatSuppressionFlat?: number;
+  threatSuppressionPct?: number;
 }
 
 export interface CastState {
@@ -279,6 +304,8 @@ export interface UnitState {
   classId?: ClassId;
   archetypeId?: string;
   isBoss?: boolean;
+  isRareElite?: boolean;
+  isTreasureGoblin?: boolean;
   role: Role;
   level: number;
   xp: number;
@@ -306,6 +333,11 @@ export interface UnitState {
   currentTargetId: string | null;
   tauntedByUnitId?: string | null;
   tauntRemainingTicks?: number;
+  tauntDr?: { count: number; resetTick: number };
+  ccDr?: Partial<Record<CrowdControlKind, { count: number; resetTick: number }>>;
+  stagger?: number;
+  maxStagger?: number;
+  staggeredTicks?: number;
   gambits: GambitRule[];
   equipment: Partial<Record<EquipSlot, GeneratedItem>>;
   talents: Record<string, number>; // talentId -> ranks allocated
@@ -317,7 +349,7 @@ export interface SkillDef {
   name: string;
   description: string;
   school: DamageSchool;
-  kind: 'DAMAGE' | 'HEAL' | 'BUFF' | 'TAUNT' | 'INTERRUPT' | 'SUMMON';
+  kind: 'DAMAGE' | 'HEAL' | 'BUFF' | 'TAUNT' | 'INTERRUPT' | 'SUMMON' | 'CC' | 'THREAT_DROP';
   targetType: 'ENEMY' | 'ALLY' | 'SELF' | 'AOE_ENEMY' | 'AOE_ALLY';
   resourceCost: number;
   resourceType?: ResourceType;
@@ -340,6 +372,13 @@ export interface SkillDef {
   lifestealPct?: number;
   executeBonusPct?: number;
   partyManaRestorePct?: number;
+  ccKind?: CrowdControlKind;
+  ccDurationTicks?: number;
+  ccBreakOnDamage?: boolean;
+  threatDropPct?: number;
+  threatDropAllEnemies?: boolean;
+  fadeDurationTicks?: number;
+  fadeFlatSuppression?: number;
   buffApplied?: {
     id: string;
     name: string;
@@ -351,6 +390,10 @@ export interface SkillDef {
     damageTakenMult?: number;
     dodgeBonus?: number;
     threatMult?: number;
+    ccKind?: CrowdControlKind;
+    breakOnDamage?: boolean;
+    threatSuppressionFlat?: number;
+    threatSuppressionPct?: number;
   };
   summonArchetypeId?: string;
   summonCount?: number;
@@ -361,7 +404,11 @@ export interface TalentDef {
   id: string;
   name: string;
   branch: string;
-  tier: 0 | 1 | 2;
+  tier: 0 | 1 | 2 | 3 | 4;
+  col?: 0 | 1 | 2;
+  prereqId?: string;
+  iconSkillId?: string;
+  capstoneSkillId?: string;
   maxRanks: number;
   description: string;
   effects: {
@@ -416,6 +463,40 @@ export type RealmTheme =
   | 'ZIGGURAT'
   | 'FROSTCROWN'
   | 'MOLTEN';
+
+export type KingdomId =
+  | 'EASTERN_CROWN'
+  | 'SOUTHERN_FRONTIER'
+  | 'SOUTHERN_ISLES'
+  | 'FROST_VOLCANIC'
+  | 'NORTHERN_CALDERA';
+
+export type ZoneRegionKind =
+  | 'CAPITAL'
+  | 'CAPITAL_HUB'
+  | 'WILD'
+  | 'WILD_FRONTIER'
+  | 'WILD_OUTPOST'
+  | 'HARBOR'
+  | 'PIRATE_HARBOR'
+  | 'VALLEY'
+  | 'ORE_VALLEY'
+  | 'STRONGHOLD'
+  | 'FACTION_STRONGHOLD'
+  | 'FACTION_FORTRESS'
+  | 'ARENA'
+  | 'ARENA_ISLE'
+  | 'WORLD_BOSS'
+  | 'WORLD_BOSS_LAIR';
+
+export type DungeonDifficulty = 'NORMAL' | 'HEROIC' | 'MYTHIC';
+export type DungeonRouteId =
+  | 'STANDARD'
+  | 'STEALTH_SKIP'
+  | 'TREASURE_VAULT'
+  | 'VAULT_ASSAULT'
+  | 'SECRET_ALTAR'
+  | 'HIDDEN_ALTAR';
 
 export interface ActiveWorldBuff {
   flaskId: string;
@@ -508,9 +589,34 @@ export interface EnemyArchetype {
   goldReward: number;
 }
 
+export interface ZoneEcologyInfo {
+  outpostName?: string;
+  outpostZh?: string;
+  outpostEn?: string;
+  oreHerbNode?: string;
+  gatheringNodeZh?: string;
+  gatheringNodeEn?: string;
+  sideQuestTitle?: string;
+  sideQuestZh?: string;
+  sideQuestEn?: string;
+  rareEliteName?: string;
+  rareEliteZh?: string;
+  rareEliteEn?: string;
+  hiddenChestName?: string;
+  hiddenTreasureZh?: string;
+  hiddenTreasureEn?: string;
+}
+
 export interface ZoneDef {
   id: string;
   actNumber: 1 | 2 | 3 | 4;
+  kingdom?: KingdomId;
+  kingdomId?: KingdomId;
+  regionKind?: ZoneRegionKind;
+  isSafeHub?: boolean;
+  connectedZoneIds?: string[];
+  flightLinks?: string[];
+  ecology?: ZoneEcologyInfo;
   name: string;
   subtitle: string;
   levelMin: number;
@@ -636,6 +742,121 @@ export type SimEvent =
       targetId: string;
       amount: number;
       school: DamageSchool;
+    }
+  | {
+      type: 'CC_APPLIED';
+      tick: number;
+      sourceId: string;
+      targetId: string;
+      skillId: string;
+      skillName: string;
+      ccKind: CrowdControlKind;
+      durationTicks: number;
+      drLevel: number;
+    }
+  | {
+      type: 'CC_BROKEN';
+      tick: number;
+      targetId: string;
+      breakerId: string;
+      ccName: string;
+    }
+  | {
+      type: 'THREAT_DROP';
+      tick: number;
+      sourceId: string;
+      skillName: string;
+      reductionPct: number;
+      temporary: boolean;
+    }
+  | {
+      type: 'CAST_CANCELLED';
+      tick: number;
+      unitId: string;
+      skillName: string;
+      reason: 'OVERHEAL_SAVE' | 'TARGET_DEAD';
+    }
+  | {
+      type: 'WAVE_RESPITE_ENTERED';
+      tick: number;
+      reason: 'WAVE_CYCLE' | 'DUNGEON_HALL' | 'MANUAL';
+      wavesClearedTotal: number;
+      nextIsBossWave: boolean;
+    }
+  | {
+      type: 'WAVE_HORN_SOUNDED';
+      tick: number;
+      waveNumber: number;
+      isBossWave: boolean;
+    }
+  | {
+      type: 'WAVE_SHRINE_PICKED';
+      tick: number;
+      buffId: WaveShrineBuffId;
+    }
+  | {
+      type: 'ELEMENTAL_REACTION';
+      tick: number;
+      reactionId: ElementalReactionId;
+      targetId: string;
+      x: number;
+      z: number;
+      school: DamageSchool;
+      labelZh: string;
+      labelEn: string;
+      damage: number;
+    }
+  | {
+      type: 'PERFECT_COUNTER_STRIKE';
+      tick: number;
+      actorId: string;
+      targetId: string;
+      x: number;
+      z: number;
+      damage: number;
+    }
+  | {
+      type: 'BOUNTY_COMPLETED';
+      tick: number;
+      rewardGold: number;
+      rewardDust: number;
+      bountiesCompleted: number;
+      streakMult?: number;
+    }
+  | {
+      type: 'SYNERGY_UNLOCKED';
+      tick: number;
+      tag: RunSynergyTag;
+    }
+  | {
+      type: 'STANCE_CHANGED';
+      tick: number;
+      stance: WarbandStance;
+    }
+  | {
+      type: 'BOSS_STAGGER_BREAK';
+      tick: number;
+      targetId: string;
+      targetName: string;
+      x: number;
+      z: number;
+      bonusGold: number;
+    }
+  | {
+      type: 'EMPOWERED_PROC_CAST';
+      tick: number;
+      actorId: string;
+      skillId: string;
+      skillName: string;
+      x: number;
+      z: number;
+    }
+  | {
+      type: 'WILD_ENCOUNTER_ANNOUNCED';
+      tick: number;
+      kind: 'SILVER_RARE_ELITE' | 'GOLDEN_GOBLIN' | 'RUNIC_CHEST' | 'CARAVAN_RESCUE';
+      titleZh: string;
+      titleEn: string;
     };
 
 export interface GroundHazard {
@@ -653,6 +874,8 @@ export interface GroundHazard {
 
 export type BattlefieldObjectKind =
   | 'TREASURE_CHEST'
+  | 'ANCIENT_RUNIC_CHEST'
+  | 'CARAVAN_RESCUE'
   | 'SHRINE_FRENZY'
   | 'SHRINE_AEGIS'
   | 'SHRINE_FORTUNE';
@@ -704,6 +927,11 @@ export interface MeterEntry {
   dps: number;
   hps: number;
   threat: number;
+  threatPct?: number;
+  pullThresholdPct?: number;
+  isAggroHolder?: boolean;
+  threatStatus?: 'TANKING' | 'DANGER_OT' | 'WARNING' | 'SAFE';
+  isFaded?: boolean;
   totalDamage: number;
   totalHeal: number;
 }
@@ -772,6 +1000,8 @@ export interface SimSnapshot {
   dawnLogs: DawnLogsState;
   auctionHouse: AuctionHouseState;
   fellowRealm: FellowRealmState;
+  wavePacing: WavePacingState;
+  playability: PlayabilityState;
   party: UnitState[];
   enemies: UnitState[];
   inventory: GeneratedItem[];
@@ -815,6 +1045,8 @@ export interface SerializedGameState {
   dawnLogsArchived?: DawnLogsEncounterReport[];
   auctionHouse?: AuctionHouseState;
   fellowRealm?: FellowRealmState;
+  wavePacing?: WavePacingState;
+  playability?: PlayabilityState;
   party: UnitState[];
   inventory: GeneratedItem[];
 }

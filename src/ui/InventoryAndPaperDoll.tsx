@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
-import { Shield, Sparkles, Trash2, Wand2, X } from 'lucide-react';
-import { getItemIconUrl } from '../art/WarcraftIconGenerator';
+import { Shield, Sparkles, Trash2, Users, Wand2, X } from 'lucide-react';
+import { getItemIconUrl, useGameIconsVersion } from '../art/WarcraftIconGenerator';
 import {
-  localizeClass,
   localizeEnchant,
   localizeHeroName,
   localizeItemName,
@@ -19,8 +18,12 @@ import { calculateArmorDR, computeUnitStats } from '../sim/formulas';
 import { RARITY_COLORS } from '../sim/lootGenerator';
 import type { AutoSalvageThreshold, EquipSlot, GeneratedItem, PrimaryStats } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { Hero3DPaperDoll } from './Hero3DPaperDoll';
+import { HeroMedallionBar } from './HeroMedallionBar';
 
-const EQUIP_SLOTS: EquipSlot[] = ['MainHand', 'OffHand', 'Head', 'Chest', 'Hands', 'Legs', 'Trinket'];
+const LEFT_PAPERDOLL_SLOTS: EquipSlot[] = ['Head', 'Shoulders', 'Cloak', 'Chest', 'Hands', 'Legs'];
+const RIGHT_PAPERDOLL_SLOTS: EquipSlot[] = ['Feet', 'Waist', 'Ring', 'Trinket', 'MainHand', 'OffHand'];
+
 const STAT_KEYS: Array<keyof PrimaryStats> = [
   'stamina',
   'strength',
@@ -64,7 +67,9 @@ function ItemDetailCard({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[10px] uppercase tracking-wider text-[#9f9888]">{label}</span>
-        <span className="font-mono-nums text-[10px] text-[#9f9888]">iLvl {item.itemLevel}</span>
+        <span className="font-mono-nums text-[10px] text-[#ffd166]">
+          {lang === 'zh' ? `装等 ${item.itemLevel}` : `iLvl ${item.itemLevel}`}
+        </span>
       </div>
       <div className="flex items-center gap-2.5">
         <img
@@ -140,7 +145,71 @@ function ItemDetailCard({
   );
 }
 
+interface PaperDollSlotTileProps {
+  slot: EquipSlot;
+  item: GeneratedItem | undefined;
+  lang: Locale;
+  isSelected: boolean;
+  onInspect: () => void;
+}
+
+const PaperDollSlotTile: React.FC<PaperDollSlotTileProps> = ({
+  slot,
+  item,
+  lang,
+  isSelected,
+  onInspect,
+}) => {
+  const color = item ? RARITY_COLORS[item.rarity] : '#4b5563';
+  const locSlot = localizeSlot(lang, slot);
+  const locName = item ? localizeItemName(lang, item) : t(lang, 'empty');
+
+  return (
+    <button
+      type="button"
+      data-testid={`paperdoll-slot-${slot}`}
+      onClick={onInspect}
+      onMouseEnter={onInspect}
+      title={`${locSlot}: ${locName}`}
+      className={`group relative w-14 h-14 rounded bg-[#0e121c] border-2 overflow-hidden flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+        isSelected ? 'ring-2 ring-[#ffe07d] scale-105' : 'hover:scale-[1.04]'
+      }`}
+      style={{
+        borderColor: item ? color : 'rgba(200,155,60,0.22)',
+        boxShadow: item ? `inset 0 0 12px ${color}30` : undefined,
+      }}
+    >
+      {item ? (
+        <>
+          <img
+            src={getItemIconUrl(item)}
+            alt={locName}
+            className="w-full h-full object-cover block"
+          />
+          <span className="absolute top-0 left-0 px-1 bg-black/78 text-[9px] text-[#e5dcc6] leading-tight">
+            {locSlot}
+          </span>
+          <span className="absolute bottom-0 right-0 px-1 bg-black/82 text-[9px] font-mono-nums font-bold text-[#ffd86b] leading-tight">
+            {item.itemLevel}
+          </span>
+          {item.enchantId && (
+            <span className="absolute top-0 right-0.5 text-[10px] text-[#38bdf8] drop-shadow">
+              ✦
+            </span>
+          )}
+        </>
+      ) : (
+        <div className="flex flex-col items-center justify-center text-center px-1">
+          <span className="text-[10px] font-semibold text-[#7d7666] leading-tight">{locSlot}</span>
+          <span className="text-[9px] text-[#555046]">{lang === 'zh' ? '空' : '—'}</span>
+        </div>
+      )}
+    </button>
+  );
+};
+
 export const InventoryAndPaperDoll: React.FC = () => {
+  useGameIconsVersion();
   const snapshot = useGameStore((s) => s.snapshot);
   const lang = useGameStore((s) => s.lang);
   const activeModal = useGameStore((s) => s.activeModal);
@@ -149,11 +218,13 @@ export const InventoryAndPaperDoll: React.FC = () => {
   const selectHero = useGameStore((s) => s.selectHero);
   const equipItem = useGameStore((s) => s.equipItem);
   const equipBest = useGameStore((s) => s.equipBest);
+  const equipBestAll = useGameStore((s) => s.equipBestAll);
   const salvageItem = useGameStore((s) => s.salvageItem);
   const salvageAll = useGameStore((s) => s.salvageAll);
   const setAutoSalvage = useGameStore((s) => s.setAutoSalvage);
 
-  const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
+  const [hoveredBagId, setHoveredBagId] = useState<string | null>(null);
+  const [selectedPaperDollSlot, setSelectedPaperDollSlot] = useState<EquipSlot | null>(null);
 
   if (activeModal !== 'BAG' || !snapshot) return null;
 
@@ -168,20 +239,23 @@ export const InventoryAndPaperDoll: React.FC = () => {
       ? Math.round(equippedList.reduce((acc, it) => acc + it.itemLevel, 0) / equippedList.length)
       : 0;
 
-  const inspectedItem =
-    snapshot.inventory.find((i) => i.id === hoveredItemId) ?? snapshot.inventory[0] ?? null;
-  const equippedInSameSlot = inspectedItem ? hero.equipment[inspectedItem.slot] : undefined;
+  const inspectedBagItem =
+    snapshot.inventory.find((i) => i.id === hoveredBagId) ?? snapshot.inventory[0] ?? null;
+
+  const inspectedSlot: EquipSlot | null =
+    selectedPaperDollSlot ?? (inspectedBagItem ? inspectedBagItem.slot : 'MainHand');
+  const equippedInFocusSlot = inspectedSlot ? hero.equipment[inspectedSlot] : undefined;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4 pointer-events-auto">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-3 sm:p-4 pointer-events-auto">
       <div
         role="dialog"
         aria-modal="true"
         aria-label={t(lang, 'armoryTitle')}
-        className="w-full max-w-5xl max-h-[88vh] mmo-panel rounded-md flex flex-col overflow-hidden"
+        className="w-full max-w-6xl max-h-[90vh] mmo-panel rounded-md flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#c89b3c]/35">
+        <div className="flex items-center justify-between px-5 py-3 border-b border-[#c89b3c]/35 bg-[#10141e]">
           <div className="flex items-center gap-4 flex-wrap">
             <h2 className="font-display text-lg font-bold text-[#f0d078] tracking-wide">
               {t(lang, 'armoryTitle')}
@@ -218,118 +292,112 @@ export const InventoryAndPaperDoll: React.FC = () => {
           </button>
         </div>
 
-        {/* Hero Selector Strip + Auto-Equip Best */}
-        <div className="flex items-center justify-between gap-2 px-5 py-2.5 border-b border-[#c89b3c]/20 bg-[#12151f] overflow-x-auto">
-          <div className="flex items-center gap-1.5">
-            {snapshot.party.map((p) => {
-              const cd = localizeClass(lang, p.classId ?? 'VANGUARD');
-              const pName = localizeHeroName(lang, p.classId, p.name);
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => selectHero(p.id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-xs cursor-pointer whitespace-nowrap ${
-                    p.id === hero.id
-                      ? 'bg-[#c89b3c] text-[#0c0e14]'
-                      : 'bg-[#1a1e2b] text-[#cfc7b4] hover:bg-[#232839]'
-                  }`}
-                >
-                  {pName} ({cd.className} · Lv {p.level})
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs font-mono-nums text-[#f0d078]">
-              {t(lang, 'avgIlvl')}: <strong>{avgIlvl}</strong>
-            </span>
-            <button
-              type="button"
-              data-testid="equip-best-btn"
-              onClick={() => equipBest(hero.id)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#1d283a] hover:bg-[#27364f] text-[#bae6fd] border border-[#38bdf8]/50 rounded-xs cursor-pointer whitespace-nowrap"
-            >
-              <Wand2 className="w-3.5 h-3.5" />
-              {t(lang, 'equipBest')}
-            </button>
-          </div>
-        </div>
+        {/* Shared 5-Hero Circular Medallion Bar (ZERO white scrollbars!) */}
+        <HeroMedallionBar
+          party={snapshot.party}
+          selectedHeroId={hero.id}
+          onSelect={(id) => {
+            selectHero(id);
+            setSelectedPaperDollSlot(null);
+          }}
+          lang={lang}
+          rightSlot={
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="equip-best-btn"
+                onClick={() => equipBest(hero.id)}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#1d283a] hover:bg-[#27364f] text-[#bae6fd] border border-[#38bdf8]/50 rounded-xs cursor-pointer whitespace-nowrap"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                {t(lang, 'equipBest')}
+              </button>
+              <button
+                type="button"
+                data-testid="equip-best-all-btn"
+                onClick={() => equipBestAll()}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#2c210e] hover:bg-[#3e2f14] text-[#ffd86b] border border-[#c89b3c]/60 rounded-xs cursor-pointer whitespace-nowrap"
+              >
+                <Users className="w-3.5 h-3.5" />
+                {lang === 'zh' ? '全队一键换装' : 'Auto-Equip All 5'}
+              </button>
+            </div>
+          }
+        />
 
-        {/* Two-column Body */}
-        <div className="flex-1 overflow-y-auto mmo-scroll p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left: Paper-Doll Equipment + Stats */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {EQUIP_SLOTS.map((slot) => {
-                const eq = hero.equipment[slot];
-                const color = eq ? RARITY_COLORS[eq.rarity] : '#6b7280';
-                return (
-                  <div
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto mmo-scroll p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Left: Authentic Warcraft 12-Slot Paper-Doll flanking 3D Rotatable Hero */}
+          <div className="lg:col-span-6 flex flex-col gap-3">
+            <div className="flex items-stretch gap-2.5">
+              {/* Left 6 Equipment Slots */}
+              <div className="flex flex-col justify-between gap-1.5">
+                {LEFT_PAPERDOLL_SLOTS.map((slot) => (
+                  <PaperDollSlotTile
                     key={slot}
-                    className="p-2 rounded bg-[#131723] border text-xs flex items-center gap-2"
-                    style={{ borderColor: eq ? `${color}80` : 'rgba(255,255,255,0.12)' }}
-                  >
-                    {eq ? (
-                      <img
-                        src={getItemIconUrl(eq)}
-                        alt={localizeItemName(lang, eq)}
-                        className="w-9 h-9 rounded-xs border shrink-0"
-                        style={{ borderColor: color }}
-                      />
-                    ) : (
-                      <div className="w-9 h-9 rounded-xs bg-[#0c0f17] border border-white/10 shrink-0" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[10px] text-[#9f9888] mb-0.5">
-                        {localizeSlot(lang, slot)}
-                      </div>
-                      {eq ? (
-                        <>
-                          <div className="font-semibold truncate" style={{ color }}>
-                            {localizeItemName(lang, eq)}
-                          </div>
-                          <div className="text-[10px] text-[#a59d8b] font-mono-nums">
-                            iLvl {eq.itemLevel}
-                            {eq.weaponDamage ? ` · ${eq.weaponDamage} Dmg` : ''}
-                            {eq.enchantId ? ` · ✦` : ''}
-                          </div>
-                        </>
-                      ) : (
-                        <div className="text-[#69655c]">{t(lang, 'empty')}</div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+                    slot={slot}
+                    item={hero.equipment[slot]}
+                    lang={lang}
+                    isSelected={selectedPaperDollSlot === slot}
+                    onInspect={() => setSelectedPaperDollSlot(slot)}
+                  />
+                ))}
+              </div>
+
+              {/* Center Interactive 3D Hero Showcase */}
+              <div className="flex-1 min-w-[200px]">
+                <Hero3DPaperDoll hero={hero} lang={lang} avgIlvl={avgIlvl} />
+              </div>
+
+              {/* Right 6 Equipment Slots */}
+              <div className="flex flex-col justify-between gap-1.5">
+                {RIGHT_PAPERDOLL_SLOTS.map((slot) => (
+                  <PaperDollSlotTile
+                    key={slot}
+                    slot={slot}
+                    item={hero.equipment[slot]}
+                    lang={lang}
+                    isSelected={selectedPaperDollSlot === slot}
+                    onInspect={() => setSelectedPaperDollSlot(slot)}
+                  />
+                ))}
+              </div>
             </div>
 
-            {/* Hero Computed Primary & Combat Stats */}
-            <div className="p-3.5 rounded bg-[#12151f] border border-[#c89b3c]/25 space-y-2">
-              <div className="text-xs font-semibold text-[#f0d078]">
-                {t(lang, 'attributesOf', { name: heroDisplayName })}
+            {/* Compact Hero Combat Attribute Strip */}
+            <div className="p-3 rounded bg-[#12151f] border border-[#c89b3c]/25 space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold text-[#f0d078]">
+                <span>{t(lang, 'attributesOf', { name: heroDisplayName })}</span>
+                <span className="font-mono-nums text-[11px] text-[#9f9888]">
+                  {lang === 'zh'
+                    ? `12 槽已穿戴 ${equippedList.length}/12`
+                    : `Equipped ${equippedList.length}/12`}
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs font-mono-nums">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[11px] font-mono-nums">
                 {STAT_KEYS.map((sk) => (
-                  <div key={sk} className="flex justify-between">
-                    <span className="text-[#a59d8b]">
-                      {localizeStat(lang, sk)}
-                      {sk === 'armor' ? ` (${armorDR}%)` : ''}
+                  <div
+                    key={sk}
+                    className="px-2 py-1 rounded bg-[#0c0f17] border border-white/8 flex items-center justify-between gap-1 whitespace-nowrap"
+                  >
+                    <span className="text-[#9f9888] shrink-0">{localizeStat(lang, sk)}</span>
+                    <span className="text-[#f5efdf] font-semibold">
+                      {primary[sk]}
+                      {sk === 'armor' ? `(${armorDR}%)` : ''}
                     </span>
-                    <span>{primary[sk]}</span>
                   </div>
                 ))}
-                <div className="flex justify-between pt-1 border-t border-white/10">
-                  <span className="text-[#a59d8b]">{t(lang, 'attackPower')}</span>
-                  <span>{Math.round(derived.attackPower)}</span>
+                <div className="px-2 py-1 rounded bg-[#0c0f17] border border-white/8 flex items-center justify-between gap-1 whitespace-nowrap">
+                  <span className="text-[#9f9888] shrink-0">{t(lang, 'attackPower')}</span>
+                  <span className="text-[#fbbf24] font-semibold">{Math.round(derived.attackPower)}</span>
                 </div>
-                <div className="flex justify-between pt-1 border-t border-white/10">
-                  <span className="text-[#a59d8b]">{t(lang, 'spellPower')}</span>
-                  <span>{Math.round(derived.spellPower)}</span>
+                <div className="px-2 py-1 rounded bg-[#0c0f17] border border-white/8 flex items-center justify-between gap-1 whitespace-nowrap">
+                  <span className="text-[#9f9888] shrink-0">{t(lang, 'spellPower')}</span>
+                  <span className="text-[#c084fc] font-semibold">{Math.round(derived.spellPower)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-[#a59d8b]">{t(lang, 'critChance')}</span>
-                  <span>
+                <div className="px-2 py-1 rounded bg-[#0c0f17] border border-white/8 flex items-center justify-between gap-1 whitespace-nowrap">
+                  <span className="text-[#9f9888] shrink-0">{t(lang, 'critChance')}</span>
+                  <span className="text-[#4ade80] font-semibold">
                     {Math.round(
                       (hero.classId === 'ARCANIST' || hero.classId === 'CLERIC'
                         ? derived.spellCritChance
@@ -338,16 +406,16 @@ export const InventoryAndPaperDoll: React.FC = () => {
                     %
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-[#a59d8b]">{t(lang, 'threatMult')}</span>
-                  <span>{derived.threatMult.toFixed(2)}x</span>
+                <div className="px-2 py-1 rounded bg-[#0c0f17] border border-white/8 flex items-center justify-between gap-1 whitespace-nowrap">
+                  <span className="text-[#9f9888] shrink-0">{t(lang, 'threatMult')}</span>
+                  <span className="text-[#38bdf8] font-semibold">{derived.threatMult.toFixed(2)}x</span>
                 </div>
               </div>
             </div>
           </div>
 
           {/* Right: Auto-Salvage Bar, 32-slot Bag Grid & Side-by-Side Comparison */}
-          <div className="lg:col-span-7 space-y-4">
+          <div className="lg:col-span-6 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-[#131723] border border-[#c89b3c]/25">
               <label className="flex items-center gap-2 text-xs text-[#cfc7b4]">
                 <span>{t(lang, 'autoSalvageFilter')}</span>
@@ -381,23 +449,32 @@ export const InventoryAndPaperDoll: React.FC = () => {
                   return (
                     <div
                       key={`empty-${idx}`}
-                      className="h-14 rounded-xs bg-[#0d1017] border border-white/8"
+                      className="h-13 rounded-xs bg-[#0d1017] border border-white/8"
                     />
                   );
                 }
                 const color = RARITY_COLORS[item.rarity];
-                const isSelected = inspectedItem?.id === item.id;
+                const isSelected = inspectedBagItem?.id === item.id;
                 const locName = localizeItemName(lang, item);
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onMouseEnter={() => setHoveredItemId(item.id)}
-                    onFocus={() => setHoveredItemId(item.id)}
-                    onClick={() => setHoveredItemId(item.id)}
+                    onMouseEnter={() => {
+                      setHoveredBagId(item.id);
+                      setSelectedPaperDollSlot(null);
+                    }}
+                    onFocus={() => {
+                      setHoveredBagId(item.id);
+                      setSelectedPaperDollSlot(null);
+                    }}
+                    onClick={() => {
+                      setHoveredBagId(item.id);
+                      setSelectedPaperDollSlot(null);
+                    }}
                     onDoubleClick={() => equipItem(hero.id, item.id)}
                     aria-label={`${locName} (${localizeRarity(lang, item.rarity)} ${localizeSlot(lang, item.slot)})`}
-                    className={`relative h-14 rounded-xs bg-[#141824] border-2 overflow-hidden cursor-pointer transition-transform ${
+                    className={`relative h-13 rounded-xs bg-[#141824] border-2 overflow-hidden cursor-pointer transition-transform ${
                       isSelected ? 'scale-[1.04] ring-1 ring-[#f0d078]' : ''
                     }`}
                     style={{ borderColor: color }}
@@ -416,34 +493,36 @@ export const InventoryAndPaperDoll: React.FC = () => {
             </div>
 
             {/* Side-by-Side Comparison Tooltip Panel */}
-            {inspectedItem ? (
+            {inspectedBagItem ? (
               <div className="space-y-2.5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <ItemDetailCard
-                    item={equippedInSameSlot}
-                    label={t(lang, 'equippedLabel', { slot: localizeSlot(lang, inspectedItem.slot) })}
+                    item={equippedInFocusSlot}
+                    label={t(lang, 'equippedLabel', {
+                      slot: localizeSlot(lang, inspectedSlot ?? inspectedBagItem.slot),
+                    })}
                     lang={lang}
                   />
                   <ItemDetailCard
-                    item={inspectedItem}
+                    item={inspectedBagItem}
                     label={t(lang, 'selectedBagItem')}
                     lang={lang}
-                    compareAgainst={equippedInSameSlot}
+                    compareAgainst={hero.equipment[inspectedBagItem.slot]}
                   />
                 </div>
                 <div className="flex items-center justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => salvageItem(inspectedItem.id)}
+                    onClick={() => salvageItem(inspectedBagItem.id)}
                     className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#241920] hover:bg-[#35202b] text-[#fca5a5] border border-[#f87171]/35 rounded-xs cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    {t(lang, 'salvageValue')} ({inspectedItem.goldValue}
-                    {t(lang, 'goldUnit')} · {inspectedItem.dustValue} {t(lang, 'dustLabel')})
+                    {t(lang, 'salvageValue')} ({inspectedBagItem.goldValue}
+                    {t(lang, 'goldUnit')} · {inspectedBagItem.dustValue} {t(lang, 'dustLabel')})
                   </button>
                   <button
                     type="button"
-                    onClick={() => equipItem(hero.id, inspectedItem.id)}
+                    onClick={() => equipItem(hero.id, inspectedBagItem.id)}
                     className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold bg-[#c89b3c] hover:bg-[#dfb453] text-[#0c0e14] rounded-xs cursor-pointer"
                   >
                     <Shield className="w-3.5 h-3.5" />
@@ -452,8 +531,17 @@ export const InventoryAndPaperDoll: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <div className="p-4 rounded bg-[#12151f] border border-white/10 text-xs text-[#9f9888] text-center">
-                {t(lang, 'emptyPackHint')}
+              <div className="space-y-2.5">
+                <ItemDetailCard
+                  item={equippedInFocusSlot}
+                  label={t(lang, 'equippedLabel', {
+                    slot: localizeSlot(lang, inspectedSlot ?? 'MainHand'),
+                  })}
+                  lang={lang}
+                />
+                <div className="p-3 rounded bg-[#12151f] border border-white/10 text-xs text-[#9f9888] text-center">
+                  {t(lang, 'emptyPackHint')}
+                </div>
               </div>
             )}
           </div>

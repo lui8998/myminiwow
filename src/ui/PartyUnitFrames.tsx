@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { getClassIconUrl } from '../art/WarcraftIconGenerator';
+import { getClassIconUrl, useGameIconsVersion } from '../art/WarcraftIconGenerator';
 import {
   localizeClass,
   localizeHeroName,
@@ -20,7 +20,7 @@ interface HeroCardProps {
   onSelect: () => void;
 }
 
-const HeroFrameCard: React.FC<HeroCardProps> = ({
+const HeroFrameCard: React.FC<HeroCardProps> = React.memo(({
   hero,
   lang,
   selected,
@@ -78,8 +78,8 @@ const HeroFrameCard: React.FC<HeroCardProps> = ({
         e.currentTarget.blur();
         onSelect();
       }}
-      aria-label={`Inspect ${heroDisplayName} (${clsLoc.className})`}
-      className={`text-left w-[212px] shrink-0 rounded bg-[#0e1017]/95 border px-2 py-1.5 transition-colors cursor-pointer flex items-center gap-2 ${borderStyle} ${
+      aria-label={lang === 'zh' ? `查看 ${heroDisplayName} (${clsLoc.className})` : `Inspect ${heroDisplayName} (${clsLoc.className})`}
+      className={`mmo-panel-subtle text-left w-[212px] shrink-0 rounded border px-2 py-1.5 transition-colors cursor-pointer flex items-center gap-2 ${borderStyle} ${
         isDead ? 'opacity-60 grayscale' : ''
       }`}
     >
@@ -111,7 +111,7 @@ const HeroFrameCard: React.FC<HeroCardProps> = ({
           </span>
           <div className="flex items-center gap-1 shrink-0 text-[9px] font-mono-nums">
             {overThreat ? (
-              <span className="text-[#ff9f1c] font-bold">OT!</span>
+              <span className="text-[#ff9f1c] font-bold">{lang === 'zh' ? '失控!' : 'OT!'}</span>
             ) : hasAggro ? (
               <span className="text-[#f87171] font-semibold">{lang === 'zh' ? '仇恨' : 'AGG'}</span>
             ) : null}
@@ -129,7 +129,7 @@ const HeroFrameCard: React.FC<HeroCardProps> = ({
             style={{ width: `${hpPct.toFixed(1)}%` }}
           />
           <div
-            className="absolute inset-y-0 left-0 bg-[#2e9f46]"
+            className="absolute inset-y-0 left-0 bg-[#2e9f46] mmo-bar-gloss"
             style={{ width: `${hpPct.toFixed(1)}%` }}
           />
           <div className="relative z-10 flex items-center justify-between px-1 h-full text-[9px] font-mono-nums font-semibold text-white mmo-text-stroke">
@@ -144,7 +144,7 @@ const HeroFrameCard: React.FC<HeroCardProps> = ({
         {hero.castState ? (
           <div className="relative h-[9px] rounded-xs bg-[#131722] border border-[#c89b3c]/50 overflow-hidden">
             <div
-              className="absolute inset-y-0 left-0 bg-[#d97706]"
+              className="absolute inset-y-0 left-0 bg-[#d97706] mmo-bar-gloss"
               style={{
                 width: `${Math.min(
                   100,
@@ -161,7 +161,7 @@ const HeroFrameCard: React.FC<HeroCardProps> = ({
         ) : (
           <div className="relative h-[6px] rounded-xs bg-[#171a24] border border-black/80 overflow-hidden">
             <div
-              className="absolute inset-y-0 left-0"
+              className="absolute inset-y-0 left-0 mmo-bar-gloss"
               style={{ width: `${resPct.toFixed(1)}%`, backgroundColor: resourceColor }}
             />
           </div>
@@ -169,9 +169,10 @@ const HeroFrameCard: React.FC<HeroCardProps> = ({
       </div>
     </button>
   );
-};
+});
 
-export const PartyUnitFrames: React.FC = () => {
+export const PartyUnitFrames: React.FC = React.memo(() => {
+  useGameIconsVersion();
   const snapshot = useGameStore((s) => s.snapshot);
   const selectedHeroId = useGameStore((s) => s.selectedHeroId);
   const selectHero = useGameStore((s) => s.selectHero);
@@ -206,4 +207,4 @@ export const PartyUnitFrames: React.FC = () => {
       })}
     </div>
   );
-};
+});

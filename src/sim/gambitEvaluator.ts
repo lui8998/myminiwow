@@ -1,5 +1,20 @@
 import { getSkill } from './data/skills';
 import { distanceXZ } from './formulas';
+import {
+  countActiveNonCCEnemies,
+  countInjuredAllies,
+  doesUnitHaveAggro,
+  getEffectiveThreat,
+  getHeroThreatPctOfHolder,
+  hasAnyActiveCC,
+  hasBreakableCC,
+  isUnitIncapacitated,
+  selectCCDisciplinedPrimaryTarget,
+  selectCCPriorityTarget,
+  selectHealerTriageTarget,
+  selectTabTankTarget,
+  shouldThrottleDpsForThreat,
+} from './systems/tacticalAI';
 import type { GambitCondition, GambitRule, GambitTargetSelector, SkillDef, UnitState } from './types';
 
 export interface GambitDecision {
@@ -27,6 +42,9 @@ export function resolveSkillTarget(
       return tank ?? livingAllies[0] ?? null;
     }
 
+    case 'TRIAGE_ALLY':
+      return selectHealerTriageTarget(actor, livingAllies, livingEnemies);
+
     case 'LOWEST_HP_ALLY': {
       if (livingAllies.length === 0) return null;
       let lowest = livingAllies[0];
@@ -42,47 +60,36 @@ export function resolveSkillTarget(
     }
 
     case 'CASTING_ENEMY': {
-      const casting = livingEnemies.find((e) => e.castState !== null && e.castState.interruptible);
+      const casting = livingEnemies.find(
+        (e) => !isUnitIncapacitated(e) && e.castState !== null && e.castState.interruptible,
+      );
       return casting ?? null;
     }
 
     case 'HIGHEST_THREAT_LOOSE_ENEMY': {
       const tankIds = new Set(livingAllies.filter((a) => a.role === 'TANK').map((a) => a.id));
       if (tankIds.size === 0) return null;
-      const loose = livingEnemies.filter((e) => e.currentTargetId && !tankIds.has(e.currentTargetId));
+      const loose = livingEnemies.filter(
+        (e) => !isUnitIncapacitated(e) && e.currentTargetId && !tankIds.has(e.currentTargetId),
+      );
       if (loose.length === 0) return null;
       loose.sort((a, b) => {
-        const maxA = Math.max(0, ...Object.values(a.threatTable));
-        const maxB = Math.max(0, ...Object.values(b.threatTable));
+        const maxA = Math.max(0, ...livingAllies.map((p) => getEffectiveThreat(a, p)));
+        const maxB = Math.max(0, ...livingAllies.map((p) => getEffectiveThreat(b, p)));
         return maxB - maxA;
       });
       return loose[0];
     }
 
+    case 'SECONDARY_THREAT_ENEMY':
+      return selectTabTankTarget(actor, livingAllies, livingEnemies, hardTargetId);
+
+    case 'CC_CANDIDATE_ENEMY':
+      return selectCCPriorityTarget(actor, livingEnemies, hardTargetId);
+
     case 'CURRENT_TARGET':
-    default: {
-      if (hardTargetId) {
-        const hard = livingEnemies.find((e) => e.id === hardTargetId);
-        if (hard) return hard;
-      }
-      if (actor.currentTargetId) {
-        const found = livingEnemies.find((e) => e.id === actor.currentTargetId);
-        if (found) return found;
-      }
-      const boss = livingEnemies.find((e) => e.isBoss);
-      if (boss) return boss;
-      if (livingEnemies.length === 0) return null;
-      let closest = livingEnemies[0];
-      let bestDist = distanceXZ(actor.pos, closest.pos);
-      for (let i = 1; i < livingEnemies.length; i++) {
-        const d = distanceXZ(actor.pos, livingEnemies[i].pos);
-        if (d < bestDist) {
-          bestDist = d;
-          closest = livingEnemies[i];
-        }
-      }
-      return closest;
-    }
+    default:
+      return selectCCDisciplinedPrimaryTarget(actor, livingEnemies, hardTargetId);
   }
 }
 
@@ -90,7 +97,8 @@ function evaluateCondition(
   actor: UnitState,
   target: UnitState,
   condition: GambitCondition,
-  livingEnemyCount: number,
+  allies: UnitState[],
+  enemies: UnitState[],
 ): boolean {
   switch (condition.type) {
     case 'ALWAYS':
@@ -106,7 +114,21 @@ function evaluateCondition(
     case 'MISSING_BUFF':
       return !target.buffs.some((b) => b.id === condition.buffId);
     case 'ENEMY_COUNT_AT_LEAST':
-      return livingEnemyCount >= condition.count;
+      // Count active NON-CC'd enemies so AoE gambits never accidentally break Polymorph/Sap/Trap!
+      return countActiveNonCCEnemies(enemies) >= condition.count;
+    case 'THREAT_PCT_ABOVE': {
+      const threatTarget = target.isPlayer
+        ? selectCCDisciplinedPrimaryTarget(actor, enemies)
+        : target;
+      const pct = getHeroThreatPctOfHolder(actor, threatTarget, allies.filter((a) => a.hp > 0));
+      return pct >= condition.threshold;
+    }
+    case 'SELF_HAS_AGGRO':
+      return doesUnitHaveAggro(actor, enemies);
+    case 'PARTY_INJURED_AT_LEAST':
+      return countInjuredAllies(allies, condition.hpPct) >= condition.count;
+    case 'NO_CC_ACTIVE':
+      return !hasAnyActiveCC(enemies);
     default:
       return false;
   }
@@ -120,7 +142,8 @@ export interface EvaluateGambitsOptions {
 
 /**
  * Evaluates a unit's Gambits top-to-bottom.
- * Respects GCD while allowing off-GCD interrupts & Taunt to fire immediately.
+ * Respects Classic MMORPG GCD, off-GCD Interrupts / Taunt / Threat Drops,
+ * Crowd-Control discipline (never AoE-breaking active CC), and DPS threat throttling.
  */
 export function evaluateGambits(
   actor: UnitState,
@@ -130,8 +153,10 @@ export function evaluateGambits(
 ): GambitDecision | null {
   if (actor.hp <= 0) return null;
 
-  const livingEnemyCount = enemies.filter((e) => e.hp > 0).length;
-  if (actor.isPlayer && livingEnemyCount === 0) return null;
+  const livingEnemies = enemies.filter((e) => e.hp > 0);
+  if (actor.isPlayer && livingEnemies.length === 0) return null;
+
+  const activeCCPresent = hasAnyActiveCC(livingEnemies);
 
   for (const rule of actor.gambits) {
     if (!rule.enabled) continue;
@@ -146,7 +171,8 @@ export function evaluateGambits(
     }
 
     if (actor.castState !== null) {
-      if (!(skill.offGcd && skill.kind === 'INTERRUPT')) {
+      const canInterruptCast = skill.offGcd && (skill.kind === 'INTERRUPT' || skill.kind === 'THREAT_DROP');
+      if (!canInterruptCast) {
         continue;
       }
     }
@@ -157,6 +183,18 @@ export function evaluateGambits(
     if ((actor.cooldowns[skill.id] ?? 0) > 0) continue;
     if (skill.resourceCost > 0 && actor.resource < skill.resourceCost) continue;
 
+    // Classic CC Discipline: hold back AoE damage spells while a breakable CC (Sheep/Sap/Trap) is active
+    // unless every remaining living enemy is CC'd (handled cleanly by AoE target skip too)
+    if (
+      actor.isPlayer &&
+      skill.kind === 'DAMAGE' &&
+      skill.targetType === 'AOE_ENEMY' &&
+      activeCCPresent &&
+      countActiveNonCCEnemies(livingEnemies) < 2
+    ) {
+      continue;
+    }
+
     const target = resolveSkillTarget(
       actor,
       rule.targetSelector,
@@ -166,12 +204,22 @@ export function evaluateGambits(
     );
     if (!target) continue;
 
+    // Never cast CC on a boss or an already-CC'd enemy
+    if (skill.kind === 'CC' && (target.isBoss || hasBreakableCC(target))) {
+      continue;
+    }
+
     if (skill.range > 0 && target.id !== actor.id) {
       const dist = distanceXZ(actor.pos, target.pos);
       if (dist > skill.range + 0.6) continue;
     }
 
-    if (!evaluateCondition(actor, target, rule.condition, livingEnemyCount)) {
+    if (!evaluateCondition(actor, target, rule.condition, allies, enemies)) {
+      continue;
+    }
+
+    // Classic DPS Threat-Throttling: hold back high-burst skills when dangerously close to pulling OT off Tank
+    if (actor.isPlayer && !target.isPlayer && shouldThrottleDpsForThreat(actor, target, allies, skill)) {
       continue;
     }
 

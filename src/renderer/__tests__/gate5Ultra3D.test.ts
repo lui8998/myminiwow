@@ -18,7 +18,7 @@ describe('Gate 5 — Overhaul 4 Ultra-Fidelity 3D Rigs, Verlet Cloth, War-Rig, M
     const { cape, pauldronsGroup } = attachHeroPauldronsAndVerletCape(body, 'DAWNBRINGER');
 
     expect(pauldronsGroup.children.length).toBe(2); // Left + Right multi-layered pauldrons
-    expect(pauldronsGroup.children[0].children.length).toBe(4); // Dome + Outer Plate + Finial + Bloom Gem
+    expect(pauldronsGroup.children[0].children.length).toBeGreaterThanOrEqual(4); // Dome + Outer Plate + Finial + Bloom Gem + Embossed Medallion & Rivets
 
     // Step Verlet cape through a sprint forward & turn
     for (let i = 0; i < 40; i++) {

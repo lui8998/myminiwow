@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DamageSchool, GroundHazard } from '../sim/types';
 import { createRunicSigilTexture } from './textures';
+import { SCHOOL_VFX_PALETTES } from './vfxLightingConfig';
 
 interface ActiveProjectile {
   group: THREE.Group;
@@ -134,9 +135,9 @@ export class VFXManager {
     scene.add(this.group);
     this.runicSigilTex = createRunicSigilTexture();
 
-    // 1. Pre-allocate pooled crisp projectiles (colored core + subtle soft aura)
-    const coreGeo = new THREE.SphereGeometry(0.14, 10, 10);
-    const haloGeo = new THREE.SphereGeometry(0.25, 10, 10);
+    // 1. Pre-allocate pooled crisp projectiles (compact faceted core + subtle soft aura)
+    const coreGeo = new THREE.OctahedronGeometry(0.08, 0);
+    const haloGeo = new THREE.SphereGeometry(0.14, 8, 8);
     for (let i = 0; i < 24; i++) {
       const grp = new THREE.Group();
       const coreMat = new THREE.MeshBasicMaterial({ color: 0xffe4b5 });
@@ -192,8 +193,8 @@ export class VFXManager {
       const mat = new THREE.LineBasicMaterial({
         color: 0x7dd3fc,
         transparent: true,
-        opacity: 0.95,
-        blending: THREE.AdditiveBlending,
+        opacity: 0.88,
+        blending: THREE.NormalBlending,
         depthWrite: false,
       });
       const line = new THREE.Line(geo, mat);
@@ -292,8 +293,8 @@ export class VFXManager {
         map: this.runicSigilTex,
         color: 0x7dd3fc,
         transparent: true,
-        opacity: 0.72,
-        blending: THREE.AdditiveBlending,
+        opacity: 0.54,
+        blending: THREE.NormalBlending,
         depthWrite: false,
       });
       const mesh = new THREE.Mesh(sigilGeo, mat);
@@ -322,10 +323,10 @@ export class VFXManager {
       g.add(outerRing);
 
       const fillMat = new THREE.MeshBasicMaterial({
-        color: 0xff4500,
+        color: 0xdc2626,
         transparent: true,
-        opacity: 0.36,
-        blending: THREE.AdditiveBlending,
+        opacity: 0.3,
+        blending: THREE.NormalBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
@@ -396,8 +397,8 @@ export class VFXManager {
     this.heroismSigilMesh.visible = false;
     this.group.add(this.heroismSigilMesh);
 
-    // 11. InstancedMesh particle pool (additive bright sparks!)
-    const pGeo = new THREE.OctahedronGeometry(0.12, 0);
+    // 11. InstancedMesh particle pool (crisp compact combat sparks)
+    const pGeo = new THREE.OctahedronGeometry(0.062, 0);
     const pMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.particleMesh = new THREE.InstancedMesh(pGeo, pMat, this.maxParticles);
     this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -454,9 +455,10 @@ export class VFXManager {
     slot.trailTimer = 0;
     slot.start.set(from.x, 1.2, from.z);
     slot.end.set(to.x, 1.05, to.z);
-    slot.group.scale.setScalar(big ? 1.85 : 1.1);
-    slot.coreMat.color.setHex(0xffffff);
-    slot.haloMat.color.setHex(hex);
+    const pal = SCHOOL_VFX_PALETTES[school] ?? SCHOOL_VFX_PALETTES.FIRE;
+    slot.group.scale.setScalar(big ? 1.65 : 1.05);
+    slot.coreMat.color.setHex(pal.coreHex);
+    slot.haloMat.color.setHex(pal.rimHex);
     slot.group.position.copy(slot.start);
     slot.group.visible = true;
   }
@@ -518,7 +520,7 @@ export class VFXManager {
     slot.duration = duration;
     slot.maxScale = maxScale;
     slot.mat.color.setHex(colorHex);
-    slot.mat.opacity = 0.88;
+    slot.mat.opacity = 0.54;
     slot.mesh.position.set(pos.x, 0.06, pos.z);
     slot.mesh.scale.setScalar(0.3);
     slot.mesh.visible = true;
@@ -526,23 +528,94 @@ export class VFXManager {
 
   public spawnHealBeam(from: { x: number; z: number }, to: { x: number; z: number }): void {
     const slot = this.beams.find((b) => !b.active);
-    if (!slot) return;
-    slot.active = true;
-    slot.elapsed = 0;
-    slot.duration = 0.38;
+    if (slot) {
+      slot.active = true;
+      slot.elapsed = 0;
+      slot.duration = 0.48;
+      slot.mat.color.setHex(0x6ee7b7);
 
-    _vecA.set(from.x, 1.35, from.z);
-    _vecB.set(to.x, 1.1, to.z);
-    const dist = Math.max(0.2, _vecA.distanceTo(_vecB));
-    slot.mesh.position.copy(_vecA).lerp(_vecB, 0.5);
-    slot.mesh.scale.set(1, dist, 1);
-    _vecDir.subVectors(_vecB, _vecA).normalize();
-    slot.mesh.quaternion.setFromUnitVectors(_up, _vecDir);
-    slot.mat.opacity = 0.78;
-    slot.mesh.visible = true;
+      _vecA.set(from.x, 1.38, from.z);
+      _vecB.set(to.x, 1.12, to.z);
+      const dist = Math.max(0.2, _vecA.distanceTo(_vecB));
+      slot.mesh.position.copy(_vecA).lerp(_vecB, 0.5);
+      slot.mesh.scale.set(1.15, dist, 1.15);
+      _vecDir.subVectors(_vecB, _vecA).normalize();
+      slot.mesh.quaternion.setFromUnitVectors(_up, _vecDir);
+      slot.mat.opacity = 0.72;
+      slot.mesh.visible = true;
+    }
 
-    this.spawnRing(to, 0x4ade80, 1.65, 0.4);
-    this.spawnBurst(to, 0x4ade80, 10, 1.6);
+    // Flowing holy motes along the healing beam path
+    for (let i = 1; i <= 3; i++) {
+      const t = i / 4;
+      this.spawnBurst(
+        { x: THREE.MathUtils.lerp(from.x, to.x, t), z: THREE.MathUtils.lerp(from.z, to.z, t) },
+        i % 2 === 0 ? 0xfde047 : 0x4ade80,
+        2,
+        0.9,
+      );
+    }
+    this.spawnRing(to, 0x4ade80, 1.75, 0.42);
+    this.spawnBurst(to, 0x86efac, 8, 1.6);
+  }
+
+  /**
+   * Golden-Crimson Taunt Chain linking Main Tank (大饼) to the taunted enemy!
+   */
+  public spawnTauntChain(from: { x: number; z: number }, to: { x: number; z: number }): void {
+    const slot = this.beams.find((b) => !b.active);
+    if (slot) {
+      slot.active = true;
+      slot.elapsed = 0;
+      slot.duration = 0.55;
+      slot.mat.color.setHex(0xf97316);
+
+      _vecA.set(from.x, 1.22, from.z);
+      _vecB.set(to.x, 1.15, to.z);
+      const dist = Math.max(0.2, _vecA.distanceTo(_vecB));
+      slot.mesh.position.copy(_vecA).lerp(_vecB, 0.5);
+      slot.mesh.scale.set(1.35, dist, 1.35);
+      _vecDir.subVectors(_vecB, _vecA).normalize();
+      slot.mesh.quaternion.setFromUnitVectors(_up, _vecDir);
+      slot.mat.opacity = 0.82;
+      slot.mesh.visible = true;
+    }
+    // Fiery chain links + ground aggro ring
+    this.spawnLightningArc(from, to, 0xfbbf24);
+    this.spawnRing(to, 0xf97316, 2.2, 0.5);
+    this.spawnBurst(to, 0xf59e0b, 12, 2.8);
+  }
+
+  /**
+   * Crystalline Cyan-White Shatter Burst when a Hero kicks/interrupts an enemy spellcast!
+   */
+  public spawnInterruptShatter(pos: { x: number; z: number }): void {
+    this.spawnRing(pos, 0x38bdf8, 2.9, 0.44);
+    this.spawnRing(pos, 0xf8fafc, 1.8, 0.3);
+    this.spawnBurst(pos, 0x7dd3fc, 16, 4.2);
+    this.spawnBurst(pos, 0xfef08a, 8, 3.0);
+  }
+
+  /**
+   * Warm rhythmic golden forge sparks bursting from the Blacksmith's anvil!
+   */
+  public spawnAnvilSparks(pos: { x: number; y: number; z: number }): void {
+    for (let i = 0; i < 6; i++) {
+      const idx = this.particleCursor;
+      const p = this.particles[idx];
+      this.particleCursor = (this.particleCursor + 1) % this.maxParticles;
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.1 + Math.random() * 1.9;
+      p.active = true;
+      p.life = 0;
+      p.maxLife = 0.28 + Math.random() * 0.24;
+      p.scale = 0.45 + Math.random() * 0.45;
+      p.pos.set(pos.x, pos.y, pos.z);
+      p.vel.set(Math.cos(ang) * spd, 2.0 + Math.random() * 2.1, Math.sin(ang) * spd);
+      p.color.setHex(i % 2 === 0 ? 0xffd166 : 0xf97316);
+      this.particleMesh.setColorAt(idx, p.color);
+    }
+    if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
   }
 
   public spawnMoveRipple(pos: { x: number; z: number }): void {

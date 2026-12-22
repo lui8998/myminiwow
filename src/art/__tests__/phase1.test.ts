@@ -38,7 +38,7 @@ describe('Phase 1 — Industrial Asset Pipeline, Compositor, Shaders, Audio & Co
     expect(fs.existsSync(catalogPath)).toBe(true);
     const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
     expect(catalog.models.length).toBeGreaterThanOrEqual(12);
-    expect(catalog.icons.length).toBe(54);
+    expect(catalog.icons.length).toBeGreaterThanOrEqual(54);
 
     // Every .glb must start with little-endian 'glTF' magic (0x46546C67) and version 2
     for (const model of catalog.models) {

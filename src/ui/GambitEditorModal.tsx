@@ -3,7 +3,6 @@ import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import {
   formatLocalizedCondition,
   localizeBuffName,
-  localizeClass,
   localizeConditionType,
   localizeGambitTarget,
   localizeHeroName,
@@ -15,11 +14,15 @@ import { CLASSES, GAMBIT_PRESETS } from '../sim/data/classes';
 import { SKILLS } from '../sim/data/skills';
 import type { GambitCondition, GambitRule, GambitTargetSelector } from '../sim/types';
 import { useGameStore } from '../store/useGameStore';
+import { HeroMedallionBar } from './HeroMedallionBar';
 
 const TARGET_KEYS: GambitTargetSelector[] = [
   'CURRENT_TARGET',
   'HIGHEST_THREAT_LOOSE_ENEMY',
+  'SECONDARY_THREAT_ENEMY',
+  'CC_CANDIDATE_ENEMY',
   'CASTING_ENEMY',
+  'TRIAGE_ALLY',
   'LOWEST_HP_ALLY',
   'TANK_ALLY',
   'SELF',
@@ -29,6 +32,10 @@ const CONDITION_KEYS: Array<GambitCondition['type']> = [
   'ALWAYS',
   'TARGET_IS_CASTING',
   'HP_BELOW_PCT',
+  'PARTY_INJURED_AT_LEAST',
+  'THREAT_PCT_ABOVE',
+  'SELF_HAS_AGGRO',
+  'NO_CC_ACTIVE',
   'RESOURCE_ABOVE',
   'ENEMY_COUNT_AT_LEAST',
   'MISSING_BUFF',
@@ -55,6 +62,7 @@ export const GambitEditorModal: React.FC = () => {
   const [targetSelector, setTargetSelector] = useState<GambitTargetSelector>('CASTING_ENEMY');
   const [condType, setCondType] = useState<GambitCondition['type']>('TARGET_IS_CASTING');
   const [threshold, setThreshold] = useState<number>(50);
+  const [injuredHpPct, setInjuredHpPct] = useState<number>(75);
   const [buffId, setBuffId] = useState<string>('renew');
   const [skillId, setSkillId] = useState<string>('');
 
@@ -89,10 +97,22 @@ export const GambitEditorModal: React.FC = () => {
     let condition: GambitCondition;
     if (condType === 'HP_BELOW_PCT') {
       condition = { type: 'HP_BELOW_PCT', threshold: Math.max(5, Math.min(99, threshold)) };
+    } else if (condType === 'THREAT_PCT_ABOVE') {
+      condition = { type: 'THREAT_PCT_ABOVE', threshold: Math.max(20, Math.min(130, threshold)) };
     } else if (condType === 'RESOURCE_ABOVE') {
-      condition = { type: 'RESOURCE_ABOVE', threshold: Math.max(0, Math.min(100, threshold)) };
+      condition = { type: 'RESOURCE_ABOVE', threshold: Math.max(0, Math.min(250, threshold)) };
     } else if (condType === 'ENEMY_COUNT_AT_LEAST') {
       condition = { type: 'ENEMY_COUNT_AT_LEAST', count: Math.max(1, Math.min(6, threshold)) };
+    } else if (condType === 'PARTY_INJURED_AT_LEAST') {
+      condition = {
+        type: 'PARTY_INJURED_AT_LEAST',
+        count: Math.max(2, Math.min(5, threshold > 5 ? 2 : threshold)),
+        hpPct: Math.max(25, Math.min(95, injuredHpPct)),
+      };
+    } else if (condType === 'SELF_HAS_AGGRO') {
+      condition = { type: 'SELF_HAS_AGGRO' };
+    } else if (condType === 'NO_CC_ACTIVE') {
+      condition = { type: 'NO_CC_ACTIVE' };
     } else if (condType === 'MISSING_BUFF') {
       condition = { type: 'MISSING_BUFF', buffId };
     } else if (condType === 'TARGET_IS_CASTING') {
@@ -137,49 +157,34 @@ export const GambitEditorModal: React.FC = () => {
           </button>
         </div>
 
-        {/* Hero Tabs + Quick Presets */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 border-b border-[#c89b3c]/20 bg-[#12151f]">
-          <div className="flex items-center gap-1.5">
-            {snapshot.party.map((p) => {
-              const loc = localizeClass(lang, p.classId ?? 'VANGUARD');
-              const isSelected = p.id === hero.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => selectHero(p.id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-xs transition-colors cursor-pointer whitespace-nowrap ${
-                    isSelected
-                      ? 'bg-[#c89b3c] text-[#0c0e14]'
-                      : 'bg-[#1a1e2b] text-[#cfc7b4] hover:bg-[#232839]'
-                  }`}
-                >
-                  {localizeHeroName(lang, p.classId, p.name)} · {loc.className}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] text-[#9f9888] mr-1">{t(lang, 'partyPresets')}</span>
-            {GAMBIT_PRESETS.map((preset) => {
-              const presetName = lang === 'zh' ? (PRESET_ZH[preset.id]?.name ?? preset.name) : preset.name;
-              const presetDesc =
-                lang === 'zh' ? (PRESET_ZH[preset.id]?.desc ?? preset.description) : preset.description;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  title={presetDesc}
-                  onClick={() => applyGambitPreset(preset.id)}
-                  className="px-2.5 py-1 text-[11px] font-medium bg-[#1a1e2b] hover:bg-[#272d40] text-[#e6decb] border border-[#c89b3c]/30 rounded-xs cursor-pointer whitespace-nowrap"
-                >
-                  {presetName}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        {/* Hero Medallion Bar + Quick Presets */}
+        <HeroMedallionBar
+          party={snapshot.party}
+          selectedHeroId={hero.id}
+          onSelect={selectHero}
+          lang={lang}
+          rightSlot={
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] text-[#9f9888] mr-1">{t(lang, 'partyPresets')}</span>
+              {GAMBIT_PRESETS.map((preset) => {
+                const presetName = lang === 'zh' ? (PRESET_ZH[preset.id]?.name ?? preset.name) : preset.name;
+                const presetDesc =
+                  lang === 'zh' ? (PRESET_ZH[preset.id]?.desc ?? preset.description) : preset.description;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    title={presetDesc}
+                    onClick={() => applyGambitPreset(preset.id)}
+                    className="px-2.5 py-1 text-[11px] font-medium bg-[#1a1e2b] hover:bg-[#272d40] text-[#e6decb] border border-[#c89b3c]/30 rounded-xs cursor-pointer whitespace-nowrap"
+                  >
+                    {presetName}
+                  </button>
+                );
+              })}
+            </div>
+          }
+        />
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto mmo-scroll p-5 space-y-5">
@@ -220,18 +225,42 @@ export const GambitEditorModal: React.FC = () => {
               </label>
 
               {(condType === 'HP_BELOW_PCT' ||
+                condType === 'THREAT_PCT_ABOVE' ||
                 condType === 'RESOURCE_ABOVE' ||
-                condType === 'ENEMY_COUNT_AT_LEAST') && (
+                condType === 'ENEMY_COUNT_AT_LEAST' ||
+                condType === 'PARTY_INJURED_AT_LEAST') && (
                 <label className="flex flex-col gap-1 text-[11px] text-[#b4ab97]">
                   {condType === 'ENEMY_COUNT_AT_LEAST'
                     ? t(lang, 'enemyCountLabel')
+                    : condType === 'PARTY_INJURED_AT_LEAST'
+                    ? lang === 'zh'
+                      ? '受伤人数 (2-5)'
+                      : 'Injured Count (2-5)'
+                    : condType === 'THREAT_PCT_ABOVE'
+                    ? lang === 'zh'
+                      ? '仇恨阈值 (%)'
+                      : 'Threat % Threshold'
                     : t(lang, 'thresholdLabel')}
                   <input
                     type="number"
                     min={1}
-                    max={100}
+                    max={250}
                     value={threshold}
                     onChange={(e) => setThreshold(Number(e.target.value))}
+                    className="bg-[#0d1018] border border-[#c89b3c]/35 rounded-xs px-2 py-1.5 text-xs text-[#ece6d8] font-mono-nums"
+                  />
+                </label>
+              )}
+
+              {condType === 'PARTY_INJURED_AT_LEAST' && (
+                <label className="flex flex-col gap-1 text-[11px] text-[#b4ab97]">
+                  {lang === 'zh' ? '残血线 (%)' : 'HP Below (%)'}
+                  <input
+                    type="number"
+                    min={25}
+                    max={95}
+                    value={injuredHpPct}
+                    onChange={(e) => setInjuredHpPct(Number(e.target.value))}
                     className="bg-[#0d1018] border border-[#c89b3c]/35 rounded-xs px-2 py-1.5 text-xs text-[#ece6d8] font-mono-nums"
                   />
                 </label>
@@ -289,7 +318,19 @@ export const GambitEditorModal: React.FC = () => {
             ) : (
               hero.gambits.map((rule, idx) => {
                 const sk = SKILLS[rule.skillId];
-                const skillLabel = localizeSkillName(lang, rule.skillId, sk?.name ?? rule.skillId);
+                const forgedMatch = rule.skillId.match(/^forged_slot_(\d+)$/);
+                const forgedSlotIdx = forgedMatch ? Number(forgedMatch[1]) : -1;
+                const forgedDef = forgedSlotIdx >= 0 ? snapshot.forgedSkills[forgedSlotIdx] : null;
+                const fallbackName = forgedDef
+                  ? forgedDef.name
+                  : forgedSlotIdx >= 0
+                    ? lang === 'zh'
+                      ? `符文锻造技 #${forgedSlotIdx + 1}`
+                      : `Forged Spell #${forgedSlotIdx + 1}`
+                    : rule.skillId;
+                const skillLabel = sk
+                  ? localizeSkillName(lang, rule.skillId, sk.name)
+                  : fallbackName;
                 return (
                   <div
                     key={rule.id}

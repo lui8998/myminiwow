@@ -10,6 +10,7 @@ import {
   Wind,
   Zap,
 } from 'lucide-react';
+import { spatialAudio } from '../art/SpatialAudioSynth';
 import { getMcActionBarSkills } from '../sim/manualCommandQueue';
 import { MYTHIC_AFFIX_CATALOG } from '../sim/systems/siegeAndRaidEngine';
 import { useGameStore } from '../store/useGameStore';
@@ -29,6 +30,14 @@ export const DBMAlertOverlay: React.FC = () => {
   const triggerTacticalDash = useGameStore((s) => s.triggerTacticalDash);
   const triggerAegisWall = useGameStore((s) => s.triggerAegisWall);
   const queueManualSkill = useGameStore((s) => s.queueManualSkill);
+  const [flashBtn, setFlashBtn] = React.useState<'DASH' | 'AEGIS' | 'INTERRUPT' | null>(null);
+
+  const triggerFlash = (kind: 'DASH' | 'AEGIS' | 'INTERRUPT') => {
+    setFlashBtn(kind);
+    window.setTimeout(() => {
+      setFlashBtn((prev) => (prev === kind ? null : prev));
+    }, 240);
+  };
 
   if (!snapshot || hudCollapsed) return null;
 
@@ -55,89 +64,128 @@ export const DBMAlertOverlay: React.FC = () => {
       ) ?? null
     : null;
 
+  const hazardSec = activeHazard ? activeHazard.remainingTicks / 10 : 99;
+  const hazardUrgent = hazardSec < 2.0;
+  const interruptSec = interruptibleMob?.castState ? interruptibleMob.castState.remainingTicks / 10 : 99;
+  const interruptUrgent = interruptSec < 2.0;
+
   return (
     <div
       data-testid="dbm-endgame-overlay"
-      className="flex flex-col items-center gap-1.5 pointer-events-none w-full max-w-[460px]"
+      className="flex flex-col items-center gap-1.5 pointer-events-none w-full max-w-[520px]"
     >
-      {/* Active Ground Hazard Tactical Decision Alert */}
+      {/* Prominent Ornate Heartbeat Emergency Reaction Medallions (Ground Hazard) */}
       {activeHazard && (
         <div
           data-testid="tactical-hazard-alert"
-          className="w-full rounded bg-[#2a0c0e]/96 border-2 border-[#ef4444] px-3 py-1.5 shadow-xl flex items-center justify-between gap-2 pointer-events-auto"
+          className={`mmo-panel relative overflow-hidden rounded-md px-4 py-2 border-2 border-[#ef4444] shadow-[0_0_28px_rgba(239,68,68,0.5)] flex items-center gap-3 pointer-events-auto ${
+            hazardUrgent ? 'mmo-heartbeat-urgent' : ''
+          }`}
+          style={{
+            background: 'linear-gradient(180deg, rgba(64,14,18,0.97) 0%, rgba(28,8,10,0.98) 100%)',
+          }}
         >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <AlertTriangle className="w-4 h-4 text-[#facc15] shrink-0" />
-            <div className="min-w-0">
-              <div className="text-[11px] font-display font-bold text-[#fef08a] truncate">
-                {lang === 'zh'
-                  ? `致命红圈预警！(${(activeHazard.remainingTicks / 10).toFixed(1)}s)`
-                  : `LETHAL TELEGRAPH! (${(activeHazard.remainingTicks / 10).toFixed(1)}s)`}
-              </div>
-              <div className="text-[9px] text-[#fecaca] truncate">
-                {lang === 'zh'
-                  ? '按 [Shift] 翻滚躲避 或 [Q] 全队圣盾减伤'
-                  : 'Press [Shift] Evade or [Q] Aegis Wall'}
-              </div>
-            </div>
+          {/* Live Hazard Detonation Countdown Bar */}
+          <div
+            className="absolute bottom-0 left-0 h-1 bg-gradient-to-r from-[#facc15] via-[#f97316] to-[#ef4444] transition-all duration-100"
+            style={{
+              width: `${Math.max(4, Math.min(100, (activeHazard.remainingTicks / Math.max(1, activeHazard.totalTicks)) * 100)).toFixed(1)}%`,
+            }}
+          />
+          <div className="flex items-center gap-1.5">
+            <AlertTriangle className="w-5 h-5 text-[#fde047] shrink-0" />
+            <span className="text-xs font-display font-extrabold text-[#fecaca] whitespace-nowrap">
+              {lang === 'zh' ? '危险红圈' : 'HAZARD'}
+            </span>
+            <span className="text-sm font-mono-nums font-black text-[#fef08a]">
+              {hazardSec.toFixed(1)}
+              {lang === 'zh' ? '秒' : 's'}
+            </span>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               tabIndex={-1}
               disabled={!dashReady}
+              title={lang === 'zh' ? '按下翻滚闪避红圈 [Shift]' : '[Shift] Tactical Evade'}
               onClick={(e) => {
                 e.currentTarget.blur();
+                triggerFlash('DASH');
+                spatialAudio.playSpellImpact('ARCANE', 0);
                 triggerTacticalDash();
               }}
-              className="px-2 py-1 rounded-xs bg-[#0284c7] hover:bg-[#0ea5e9] disabled:opacity-45 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              className={`mmo-slot-bevel px-4 py-1.5 rounded bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#0369a1] hover:brightness-115 disabled:opacity-45 border-2 border-[#e0f2fe] text-white text-[13px] font-display font-black tracking-wide flex items-center gap-1.5 cursor-pointer shadow-[0_0_16px_rgba(56,189,248,0.55)] transition-transform active:scale-95 ${
+                flashBtn === 'DASH' ? 'mmo-press-flash' : ''
+              }`}
             >
-              <Wind className="w-3 h-3" />
-              <span>{lang === 'zh' ? '闪避' : 'Dash'}</span>
+              <Wind className="w-4 h-4" />
+              <span>{lang === 'zh' ? '【翻滚闪避 Shift】' : '[Shift] Evade'}</span>
             </button>
             <button
               type="button"
               tabIndex={-1}
               disabled={!aegisReady}
+              title={lang === 'zh' ? '全队举盾圣盾减伤 [Q]' : '[Q] Party Aegis Wall'}
               onClick={(e) => {
                 e.currentTarget.blur();
+                triggerFlash('AEGIS');
+                spatialAudio.playShieldBlock(0);
                 triggerAegisWall();
               }}
-              className="px-2 py-1 rounded-xs bg-[#d97706] hover:bg-[#f59e0b] disabled:opacity-45 text-[#0c0e14] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              className={`mmo-slot-bevel px-4 py-1.5 rounded bg-gradient-to-b from-[#fde047] via-[#f59e0b] to-[#b45309] hover:brightness-115 disabled:opacity-45 border-2 border-[#fef9c3] text-[#140e04] text-[13px] font-display font-black tracking-wide flex items-center gap-1.5 cursor-pointer shadow-[0_0_16px_rgba(250,204,21,0.55)] transition-transform active:scale-95 ${
+                flashBtn === 'AEGIS' ? 'mmo-press-flash' : ''
+              }`}
             >
-              <Shield className="w-3 h-3" />
-              <span>{lang === 'zh' ? '圣盾' : 'Aegis'}</span>
+              <Shield className="w-4 h-4" />
+              <span>{lang === 'zh' ? '【举盾格挡 Q】' : '[Q] Guard'}</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Non-Boss Enemy Interruptible Spell Alert */}
+      {/* Prominent Ornate Heartbeat Emergency Interrupt Medallion */}
       {interruptibleMob && interruptibleMob.castState && (
         <div
           data-testid="tactical-interrupt-alert"
-          className="w-full rounded bg-[#291708]/96 border border-[#f59e0b] px-3 py-1 shadow-xl flex items-center justify-between gap-2 pointer-events-auto"
+          className={`mmo-panel relative overflow-hidden rounded-md px-4 py-2 border-2 border-[#f59e0b] shadow-[0_0_26px_rgba(245,158,11,0.5)] flex items-center gap-3 pointer-events-auto ${
+            interruptUrgent ? 'mmo-heartbeat-urgent' : ''
+          }`}
+          style={{
+            background: 'linear-gradient(180deg, rgba(58,30,8,0.97) 0%, rgba(28,15,5,0.98) 100%)',
+          }}
         >
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#fde68a] min-w-0">
-            <Zap className="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />
-            <span className="truncate">
-              {lang === 'zh'
-                ? `敌方读条可打断：${interruptibleMob.castState.skillName} (${(interruptibleMob.castState.remainingTicks / 10).toFixed(1)}s)`
-                : `INTERRUPTIBLE: ${interruptibleMob.castState.skillName} (${(interruptibleMob.castState.remainingTicks / 10).toFixed(1)}s)`}
-            </span>
-          </div>
+          <div
+            className="absolute bottom-0 left-0 h-1 bg-gradient-to-r from-[#fef08a] to-[#f59e0b] transition-all duration-100"
+            style={{
+              width: `${Math.max(4, Math.min(100, (interruptibleMob.castState.remainingTicks / Math.max(1, interruptibleMob.castState.totalTicks)) * 100)).toFixed(1)}%`,
+            }}
+          />
+          <Zap className="w-5 h-5 text-[#fde047] shrink-0" />
+          <span className="text-xs font-display font-extrabold text-[#fde68a] whitespace-nowrap">
+            {lang === 'zh' ? '敌方致命读条' : 'CASTING'}
+          </span>
+          <span className="text-sm font-mono-nums font-black text-[#fffbeb]">
+            {interruptSec.toFixed(1)}
+            {lang === 'zh' ? '秒' : 's'}
+          </span>
           {interruptSkill && (
             <button
               type="button"
               tabIndex={-1}
+              title={lang === 'zh' ? '立即脚踢打断敌方施法' : 'Interrupt Cast'}
               onClick={(e) => {
                 e.currentTarget.blur();
+                triggerFlash('INTERRUPT');
+                spatialAudio.playInterruptSnap(0);
                 queueManualSkill(interruptSkill.id);
               }}
-              className="px-2 py-0.5 rounded-xs bg-[#f59e0b] hover:bg-[#fbbf24] text-[#0c0e14] text-[10px] font-extrabold cursor-pointer shrink-0"
+              className={`mmo-slot-bevel px-4 py-1.5 rounded bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#d97706] hover:brightness-115 border-2 border-[#fffbeb] text-[#140e04] text-[13px] font-display font-black tracking-wide cursor-pointer shrink-0 flex items-center gap-1.5 shadow-[0_0_16px_rgba(250,204,21,0.6)] transition-transform active:scale-95 ${
+                flashBtn === 'INTERRUPT' ? 'mmo-press-flash' : ''
+              }`}
             >
-              {lang === 'zh' ? '立即打断' : 'INTERRUPT'}
+              <Zap className="w-4 h-4" />
+              <span>{lang === 'zh' ? '【脚踢打断】' : '[Interrupt]'}</span>
             </button>
           )}
         </div>
@@ -147,7 +195,7 @@ export const DBMAlertOverlay: React.FC = () => {
       {hasSiege && siege && (
         <div
           data-testid="hud-siege-gate-bar"
-          className="w-full rounded bg-[#141118]/94 border border-[#c89b3c] px-3 py-1.5 shadow-lg"
+          className="w-full mmo-panel rounded px-3 py-1.5 shadow-lg"
         >
           <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
             <div className="flex items-center gap-1.5 font-display font-bold text-[#f0d078] min-w-0">
@@ -161,7 +209,15 @@ export const DBMAlertOverlay: React.FC = () => {
                   : `Wave ${siege.currentWave}/${siege.wavesTotal}`}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="text-[#fbbf24] font-bold">{siege.gateStage}</span>
+              <span className="text-[#fbbf24] font-bold">
+                {lang === 'zh'
+                  ? siege.gateStage === 'BREACHED'
+                    ? '城门已破'
+                    : siege.gateStage === 'CRACKED'
+                      ? '摇摇欲坠'
+                      : '城门完好'
+                  : siege.gateStage}
+              </span>
             </div>
           </div>
           <div className="relative h-3.5 rounded-xs bg-[#1c1317] border border-black/80 overflow-hidden">
@@ -176,11 +232,11 @@ export const DBMAlertOverlay: React.FC = () => {
             />
             <div className="relative z-10 flex items-center justify-between px-2 h-full text-[9px] font-mono-nums font-bold text-white mmo-text-stroke">
               <span>
-                {Math.round(siege.gateHp)} / {Math.round(siege.gateMaxHp)} HP
+                {Math.round(siege.gateHp)} / {Math.round(siege.gateMaxHp)} {lang === 'zh' ? '耐久' : 'HP'}
               </span>
               <span>
                 {lang === 'zh'
-                  ? `攻城余时 ${Math.max(0, Math.ceil((siege.timeLimitTicks - siege.elapsedTicks) / 10))}s`
+                  ? `攻城余时 ${Math.max(0, Math.ceil((siege.timeLimitTicks - siege.elapsedTicks) / 10))}秒`
                   : `${Math.max(0, Math.ceil((siege.timeLimitTicks - siege.elapsedTicks) / 10))}s left`}
               </span>
             </div>

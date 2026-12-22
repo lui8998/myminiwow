@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Flame, Sparkles, Swords, X } from 'lucide-react';
-import { getRuneIconUrl, getSkillIconUrl } from '../art/WarcraftIconGenerator';
+import {
+  getRuneIconUrl,
+  getSkillIconUrl,
+  useGameIconsVersion,
+} from '../art/WarcraftIconGenerator';
 import { localizeResource, t } from '../i18n/locale';
 import {
   compileForgedSkill,
@@ -22,6 +26,7 @@ const SCHOOLS: Array<{ id: DamageSchool; labelEn: string; labelZh: string; color
 ];
 
 export const SkillForgeWorkshop: React.FC = () => {
+  useGameIconsVersion();
   const activeModal = useGameStore((s) => s.activeModal);
   const setActiveModal = useGameStore((s) => s.setActiveModal);
   const snapshot = useGameStore((s) => s.snapshot);

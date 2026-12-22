@@ -1,407 +1,1051 @@
 import * as THREE from 'three';
-import { localizeEnemyName, localizeHeroName, localizeSkillName } from '../i18n/locale';
+import { localizeEnemyName, localizeHeroName, localizeSkillName, type Locale } from '../i18n/locale';
 import type { FellowPlayerState } from '../sim/systems/fellowPlayersEngine';
-import type { UnitState } from '../sim/types';
-import { renderBridge } from '../store/useGameStore';
+import type { Role, SimSnapshot, UnitState } from '../sim/types';
 
-interface FloatingEntry {
+export type FloatingTextKind =
+  | 'NORMAL'
+  | 'CRIT'
+  | 'HEAL'
+  | 'ENEMY_HIT'
+  | 'INTERRUPT'
+  | 'TAUNT'
+  | 'DODGE'
+  | 'LEVEL_UP'
+  | 'PROC';
+
+interface ActiveText {
   el: HTMLDivElement;
   worldPos: THREE.Vector3;
-  elapsed: number;
-  duration: number;
-  isCrit: boolean;
-  driftX: number;
-  riseSpeed: number;
-  active: boolean;
+  vy: number;
+  age: number;
+  maxAge: number;
+  kind: FloatingTextKind;
+  offsetX: number;
 }
 
-interface PlateNodes {
+interface UnitPlate {
   root: HTMLDivElement;
+  raidMarkerEl: HTMLDivElement;
+  speechBubbleEl: HTMLDivElement;
+  otBubbleEl: HTMLDivElement;
+  dragonSvg: SVGSVGElement;
+  nameRow: HTMLDivElement;
+  roleIconWrap: HTMLSpanElement;
   nameEl: HTMLSpanElement;
+  hpTrack: HTMLDivElement;
   hpFill: HTMLDivElement;
+  resTrack: HTMLDivElement;
+  resFill: HTMLDivElement;
   castWrap: HTMLDivElement;
   castFill: HTMLDivElement;
-  castLabel: HTMLSpanElement;
-  castBadge: HTMLSpanElement;
+  castLabel: HTMLDivElement;
+  // Diff caches to eliminate redundant per-frame DOM mutations
+  lastVisualKey: string;
+  lastDragonKind: '' | 'GOLD' | 'SILVER';
+  lastMarkerKind: RaidMarkerKind | '';
+  lastNameText: string;
+  lastOtText: string;
+  lastHpPct: number;
+  lastResPct: number;
+  lastCastKey: string;
+  lastX: number;
+  lastY: number;
+  visible: boolean;
 }
 
-interface FellowPlateNodes {
+interface ActivePartySpeech {
+  text: string;
+  remainingSec: number;
+  maxSec: number;
+}
+
+interface FellowPlate {
   root: HTMLDivElement;
-  bubbleEl: HTMLDivElement;
-  nameEl: HTMLSpanElement;
   guildEl: HTMLSpanElement;
+  nameEl: HTMLSpanElement;
+  bubbleEl: HTMLDivElement;
+  lastTextKey: string;
+  lastBubble: string;
+  lastX: number;
+  lastY: number;
+  visible: boolean;
 }
 
-const _proj = new THREE.Vector3();
+export type RaidMarkerKind = 'CIRCLE' | 'SKULL';
+
+export type UnitPlateCategory =
+  | 'MAIN_CHARACTER'
+  | 'PARTY_MEMBER'
+  | 'ENEMY_BOSS_ELITE'
+  | 'ENEMY_RARE_ELITE'
+  | 'ENEMY_GOLDEN_GOBLIN'
+  | 'ENEMY_HOSTILE'
+  | 'ENEMY_NEUTRAL';
 
 /**
- * Direct-DOM 3D-projected overlay layer for WoW-style Floating Combat Text (FCT),
- * crisp overhead Unit Plates & Cast Bars, and friendly MMO Fellow Player Nameplates + Chat Bubbles.
- * Mutates pooled DOM nodes at 60fps with ZERO React re-renders.
+ * Pure helper for Classic Warcraft Raid Target Markers (大饼 on Main Tank, 骷髅 on Focus Target).
+ */
+export function resolveRaidMarker(
+  unit: UnitState,
+  primaryFocusEnemyId: string | null,
+  mainTankId: string | null,
+): RaidMarkerKind | null {
+  if (unit.hp <= 0) return null;
+  if (unit.isPlayer) {
+    if (unit.id === mainTankId) return 'CIRCLE';
+    return null;
+  }
+  if (primaryFocusEnemyId && unit.id === primaryFocusEnemyId) return 'SKULL';
+  return null;
+}
+
+/**
+ * Pure helper for unit nameplate classification (exported for unit tests).
+ * Distinguishes Gold-Dragon Bosses, Silver-Dragon Rare Elites, Golden Treasure Goblins,
+ * Hostile Red Mobs, Neutral Yellow Mobs, Main Character, and Party Members.
+ */
+export function classifyUnitPlate(unit: UnitState): UnitPlateCategory {
+  if (unit.isPlayer) {
+    return unit.isMainCharacter ? 'MAIN_CHARACTER' : 'PARTY_MEMBER';
+  }
+  const arch = (unit.archetypeId ?? '').toLowerCase();
+  if (
+    Boolean(unit.isTreasureGoblin) ||
+    arch === 'treasure_goblin' ||
+    /treasure_goblin|盗宝哥布林|藏宝地精/i.test(unit.name)
+  ) {
+    return 'ENEMY_GOLDEN_GOBLIN';
+  }
+  if (
+    Boolean(unit.isBoss) ||
+    Boolean(arch.startsWith('boss_'))
+  ) {
+    return 'ENEMY_BOSS_ELITE';
+  }
+  const isRare =
+    Boolean((unit as { isRareElite?: boolean }).isRareElite) ||
+    arch.startsWith('rare_') ||
+    /稀有精英|rare/i.test(unit.name);
+  if (isRare) {
+    return 'ENEMY_RARE_ELITE';
+  }
+  const isElite =
+    Boolean((unit as { isElite?: boolean }).isElite) ||
+    unit.maxHp >= 420 ||
+    /elite|champion|lord|warlord|foreman|archmage|broodmother|ragnok/i.test(unit.name);
+  if (isElite) return 'ENEMY_BOSS_ELITE';
+
+  const hasThreat = Object.values(unit.threatTable).some((v) => v > 0);
+  const damaged = unit.hp < unit.maxHp;
+  if (hasThreat || damaged || unit.currentTargetId !== null) {
+    return 'ENEMY_HOSTILE';
+  }
+  return 'ENEMY_NEUTRAL';
+}
+
+const ROLE_ICON_SVG: Record<Role, string> = {
+  TANK: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M8 1.2L2.2 3.6V7.8C2.2 11.6 4.7 14.3 8 15.2C11.3 14.3 13.8 11.6 13.8 7.8V3.6L8 1.2Z" fill="#38bdf8" stroke="#08111f" stroke-width="1.3"/><path d="M8 3.0V13.4" stroke="#e0f2fe" stroke-width="1.2"/></svg>`,
+  HEALER: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="5.8" y="1.8" width="4.4" height="12.4" rx="1" fill="#4ade80" stroke="#062111" stroke-width="1.2"/><rect x="1.8" y="5.8" width="12.4" height="4.4" rx="1" fill="#4ade80" stroke="#062111" stroke-width="1.2"/></svg>`,
+  DPS: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.8 13.2L13.2 2.8M9.8 2.8H13.2V6.2M13.2 13.2L2.8 2.8M6.2 2.8H2.8V6.2" stroke="#fde047" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+};
+
+const RAID_MARKER_SVG: Record<RaidMarkerKind, string> = {
+  // Classic WoW Orange/Gold Circle (大饼) — Main Tank Anchor!
+  CIRCLE: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="9.5" fill="url(#rmCircle)" stroke="#7c2d12" stroke-width="2"/><circle cx="12" cy="12" r="5.2" fill="none" stroke="#fef08a" stroke-width="2"/><defs><radialGradient id="rmCircle" cx="40%" cy="35%" r="65%"><stop offset="0%" stop-color="#fef08a"/><stop offset="55%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#ea580c"/></radialGradient></defs></svg>`,
+  // Classic WoW Focus Skull (骷髅) — Primary Kill Target!
+  SKULL: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 2.2C6.8 2.2 3.4 5.6 3.4 10.3C3.4 13.2 4.9 15.4 6.8 16.7V19.6C6.8 20.4 7.4 21 8.2 21H15.8C16.6 21 17.2 20.4 17.2 19.6V16.7C19.1 15.4 20.6 13.2 20.6 10.3C20.6 5.6 17.2 2.2 12 2.2Z" fill="#f8fafc" stroke="#450a0a" stroke-width="1.8"/><circle cx="8.8" cy="10.8" r="2.1" fill="#dc2626"/><circle cx="15.2" cy="10.8" r="2.1" fill="#dc2626"/><path d="M10.7 15L12 13.3L13.3 15H10.7Z" fill="#1e293b"/><path d="M9.3 18.2V20.5M12 18.2V20.5M14.7 18.2V20.5" stroke="#334155" stroke-width="1.5"/></svg>`,
+};
+
+const GOLDEN_DRAGON_BORDER_SVG = `
+  <path d="M12 15C6 15 2 11.5 1 6.5C3.8 8.2 6.8 8.4 9.5 6.8C7.8 4.4 8.6 1.8 11.8 1C11 3.6 12.2 5.4 14.8 6.4L19 7.8L16.5 12.5C15 14.2 13.5 15 12 15Z" fill="url(#dragGold)" stroke="#4a2b06" stroke-width="1"/>
+  <path d="M128 15C134 15 138 11.5 139 6.5C136.2 8.2 133.2 8.4 130.5 6.8C132.2 4.4 131.4 1.8 128.2 1C129 3.6 127.8 5.4 125.2 6.4L121 7.8L123.5 12.5C125 14.2 126.5 15 128 15Z" fill="url(#dragGold)" stroke="#4a2b06" stroke-width="1"/>
+  <rect x="16" y="6" width="108" height="11" rx="2.5" fill="none" stroke="url(#dragGold)" stroke-width="1.8"/>
+  <path d="M64 3L70 0.8L76 3L73 6.2H67L64 3Z" fill="#fde047" stroke="#5c3605" stroke-width="0.9"/>
+  <defs>
+    <linearGradient id="dragGold" x1="0" y1="0" x2="140" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="50%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+`;
+
+const SILVER_DRAGON_BORDER_SVG = `
+  <path d="M12 15C6 15 2 11.5 1 6.5C3.8 8.2 6.8 8.4 9.5 6.8C7.8 4.4 8.6 1.8 11.8 1C11 3.6 12.2 5.4 14.8 6.4L19 7.8L16.5 12.5C15 14.2 13.5 15 12 15Z" fill="url(#dragSilver)" stroke="#1e293b" stroke-width="1"/>
+  <path d="M128 15C134 15 138 11.5 139 6.5C136.2 8.2 133.2 8.4 130.5 6.8C132.2 4.4 131.4 1.8 128.2 1C129 3.6 127.8 5.4 125.2 6.4L121 7.8L123.5 12.5C125 14.2 126.5 15 128 15Z" fill="url(#dragSilver)" stroke="#1e293b" stroke-width="1"/>
+  <rect x="16" y="6" width="108" height="11" rx="2.5" fill="none" stroke="url(#dragSilver)" stroke-width="1.8"/>
+  <path d="M64 3L70 0.8L76 3L73 6.2H67L64 3Z" fill="#e2e8f0" stroke="#334155" stroke-width="0.9"/>
+  <defs>
+    <linearGradient id="dragSilver" x1="0" y1="0" x2="140" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#94a3b8"/>
+      <stop offset="50%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#64748b"/>
+    </linearGradient>
+  </defs>
+`;
+
+const RESOURCE_COLORS: Record<string, string> = {
+  MANA: '#3b82f6',
+  RAGE: '#dc2626',
+  ENERGY: '#eab308',
+  FOCUS: '#f97316',
+};
+
+/**
+ * Pure-DOM floating combat text & authentic Warcraft 3D-projected Nameplate overlay.
+ * - Main Character & 4 Party Teammates: Always-visible high-clarity sky-blue / emerald-gold name,
+ *   SVG class-role icon, crisp HP bar + Resource bar, and cast bar.
+ * - Fellow Players: Restrained background name + <Guild> tag ONLY (NO bulky HP bar).
+ * - Enemies: Neutral yellow slim bar vs Hostile crimson bar, with ornate Golden Dragon relief frame on Elites & Bosses.
+ * - Diff-cached DOM updates + reusable Sets to avoid per-frame layout/GC stutter.
  */
 export class FloatingTextLayer {
-  private container: HTMLDivElement;
-  private fctPool: FloatingEntry[] = [];
-  private plates: Map<string, PlateNodes> = new Map();
-  private fellowPlates: Map<string, FellowPlateNodes> = new Map();
+  private container: HTMLElement;
+  private texts: ActiveText[] = [];
+  private textPool: HTMLDivElement[] = [];
+  private plates: Map<string, UnitPlate> = new Map();
+  private fellowPlates: Map<string, FellowPlate> = new Map();
+  private partySpeeches: Map<string, ActivePartySpeech> = new Map();
+  private partySpeechCooldowns: Map<string, number> = new Map();
+  private tmpVec = new THREE.Vector3();
+  private activeUnitIds: Set<string> = new Set();
+  private activeFellowIds: Set<string> = new Set();
 
-  constructor(container: HTMLDivElement) {
+  constructor(container: HTMLElement) {
     this.container = container;
+  }
 
-    // Pre-allocate 36 floating combat text nodes
-    for (let i = 0; i < 36; i++) {
-      const el = document.createElement('div');
-      el.style.position = 'absolute';
-      el.style.left = '0';
-      el.style.top = '0';
-      el.style.pointerEvents = 'none';
-      el.style.whiteSpace = 'nowrap';
-      el.style.fontFamily = '"JetBrains Mono", monospace';
-      el.style.fontVariantNumeric = 'tabular-nums';
-      el.style.fontWeight = '700';
-      el.style.textShadow = '0 2px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.85)';
-      el.style.willChange = 'transform, opacity';
-      el.style.display = 'none';
-      this.container.appendChild(el);
-      this.fctPool.push({
-        el,
-        worldPos: new THREE.Vector3(),
-        elapsed: 0,
-        duration: 0.95,
-        isCrit: false,
-        driftX: 0,
-        riseSpeed: 1.5,
-        active: false,
-      });
-    }
+  /**
+   * Triggers a brief, crisp Warcraft party tactical speech bubble above a hero (rate-limited per hero).
+   */
+  public triggerPartySpeech(unitId: string, text: string, durationSec = 2.8, force = false): void {
+    const cd = this.partySpeechCooldowns.get(unitId) ?? 0;
+    if (!force && cd > 0) return;
+    this.partySpeeches.set(unitId, { text, remainingSec: durationSec, maxSec: durationSec });
+    this.partySpeechCooldowns.set(unitId, 6.5);
   }
 
   public spawnText(
     worldPos: { x: number; y: number; z: number },
     text: string,
     color: string,
-    options: { isCrit?: boolean; sizePx?: number; duration?: number } = {},
+    opts?: { isCrit?: boolean; sizePx?: number; duration?: number },
   ): void {
-    const slot = this.fctPool.find((f) => !f.active) ?? this.fctPool[0];
-    slot.active = true;
-    slot.elapsed = 0;
-    slot.duration = options.duration ?? (options.isCrit ? 1.15 : 0.85);
-    slot.isCrit = Boolean(options.isCrit);
-    slot.driftX = (Math.random() - 0.5) * 34;
-    slot.riseSpeed = options.isCrit ? 48 : 38;
-    slot.worldPos.set(worldPos.x, worldPos.y, worldPos.z);
+    if (this.texts.length >= 28) {
+      const oldest = this.texts.shift();
+      if (oldest) this.recycleTextElement(oldest.el);
+    }
 
-    slot.el.textContent = text;
-    slot.el.style.color = color;
-    slot.el.style.fontSize = `${options.sizePx ?? (options.isCrit ? 22 : 14)}px`;
-    slot.el.style.zIndex = options.isCrit ? '20' : '10';
-    slot.el.style.display = 'block';
-    slot.el.style.opacity = '1';
+    const isCrit = Boolean(opts?.isCrit);
+    const sizePx = opts?.sizePx ?? (isCrit ? 20 : 13);
+    const maxAge = opts?.duration ?? (isCrit ? 1.15 : 0.85);
+
+    const el = this.textPool.pop() ?? document.createElement('div');
+    el.className = 'mmo-text-stroke';
+    el.style.position = 'absolute';
+    el.style.left = '0px';
+    el.style.top = '0px';
+    el.style.pointerEvents = 'none';
+    el.style.whiteSpace = 'nowrap';
+    el.style.fontFamily = "'JetBrains Mono', 'Inter', monospace";
+    el.style.fontWeight = isCrit ? '800' : '700';
+    el.style.fontSize = `${sizePx}px`;
+    el.style.color = color;
+    el.style.willChange = 'transform, opacity';
+    el.style.zIndex = isCrit ? '18' : '15';
+    el.style.opacity = '1';
+    el.textContent = text;
+
+    if (!el.parentElement) {
+      this.container.appendChild(el);
+    } else {
+      el.style.display = 'block';
+    }
+
+    const jitterX = (Math.random() - 0.5) * (isCrit ? 52 : 36);
+    this.texts.push({
+      el,
+      worldPos: new THREE.Vector3(worldPos.x, worldPos.y + 0.55, worldPos.z),
+      vy: isCrit ? 1.55 : 1.15,
+      age: 0,
+      maxAge,
+      kind: isCrit ? 'CRIT' : 'NORMAL',
+      offsetX: jitterX,
+    });
   }
 
-  private getOrCreatePlate(unitId: string, isBoss: boolean, isPlayer: boolean): PlateNodes {
-    let nodes = this.plates.get(unitId);
-    if (nodes) return nodes;
+  public spawn(
+    worldX: number,
+    worldY: number,
+    worldZ: number,
+    label: string,
+    kind: FloatingTextKind,
+  ): void {
+    const colorMap: Record<FloatingTextKind, string> = {
+      CRIT: '#ffd75e',
+      NORMAL: '#f8f4e8',
+      HEAL: '#4ade80',
+      ENEMY_HIT: '#f87171',
+      INTERRUPT: '#38bdf8',
+      TAUNT: '#fb923c',
+      DODGE: '#cbd5e1',
+      LEVEL_UP: '#fde047',
+      PROC: '#c084fc',
+    };
+    const sizeMap: Record<FloatingTextKind, number> = {
+      CRIT: 20,
+      NORMAL: 13,
+      HEAL: 13,
+      ENEMY_HIT: 13,
+      INTERRUPT: 15,
+      TAUNT: 13,
+      DODGE: 11,
+      LEVEL_UP: 19,
+      PROC: 13,
+    };
+    this.spawnText({ x: worldX, y: worldY, z: worldZ }, label, colorMap[kind], {
+      isCrit: kind === 'CRIT' || kind === 'LEVEL_UP',
+      sizePx: sizeMap[kind],
+      duration: kind === 'LEVEL_UP' ? 1.65 : kind === 'CRIT' ? 1.15 : 0.85,
+    });
+  }
+
+  private recycleTextElement(el: HTMLDivElement): void {
+    el.style.display = 'none';
+    if (this.textPool.length < 36) {
+      this.textPool.push(el);
+    } else {
+      el.remove();
+    }
+  }
+
+  private getOrCreatePlate(unitId: string): UnitPlate {
+    const existing = this.plates.get(unitId);
+    if (existing) return existing;
 
     const root = document.createElement('div');
     root.style.position = 'absolute';
-    root.style.left = '0';
-    root.style.top = '0';
+    root.style.left = '0px';
+    root.style.top = '0px';
     root.style.pointerEvents = 'none';
     root.style.willChange = 'transform';
-    root.style.width = isBoss ? '156px' : '92px';
     root.style.display = 'flex';
     root.style.flexDirection = 'column';
     root.style.alignItems = 'center';
     root.style.gap = '2px';
 
+    const nameRow = document.createElement('div');
+    nameRow.style.display = 'flex';
+    nameRow.style.alignItems = 'center';
+    nameRow.style.gap = '3px';
+    nameRow.style.whiteSpace = 'nowrap';
+
+    const roleIconWrap = document.createElement('span');
+    roleIconWrap.style.display = 'inline-flex';
+    roleIconWrap.style.alignItems = 'center';
+    roleIconWrap.style.flexShrink = '0';
+
     const nameEl = document.createElement('span');
-    nameEl.style.fontSize = isBoss ? '11px' : '10px';
-    nameEl.style.fontWeight = '700';
-    nameEl.style.letterSpacing = '0.02em';
-    nameEl.style.color = isBoss ? '#ffd166' : isPlayer ? '#e8e3d5' : '#f8d7da';
-    nameEl.style.textShadow = '0 1px 3px rgba(0,0,0,0.95)';
-    nameEl.style.whiteSpace = 'nowrap';
-    root.appendChild(nameEl);
+    nameEl.className = 'mmo-text-stroke';
+    nameEl.style.fontFamily = "'Inter', sans-serif";
+    nameEl.style.fontWeight = '800';
+    nameEl.style.letterSpacing = '0.015em';
+    nameEl.style.lineHeight = '1';
+
+    nameRow.appendChild(roleIconWrap);
+    nameRow.appendChild(nameEl);
+
+    const barStack = document.createElement('div');
+    barStack.style.position = 'relative';
+    barStack.style.display = 'flex';
+    barStack.style.flexDirection = 'column';
+    barStack.style.alignItems = 'center';
+
+    const dragonSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    dragonSvg.setAttribute('viewBox', '0 0 140 18');
+    dragonSvg.setAttribute('width', '140');
+    dragonSvg.setAttribute('height', '18');
+    dragonSvg.style.position = 'absolute';
+    dragonSvg.style.top = '-5px';
+    dragonSvg.style.left = '50%';
+    dragonSvg.style.transform = 'translateX(-50%)';
+    dragonSvg.style.pointerEvents = 'none';
+    dragonSvg.style.display = 'none';
+    dragonSvg.innerHTML = GOLDEN_DRAGON_BORDER_SVG;
 
     const hpTrack = document.createElement('div');
-    hpTrack.style.width = '100%';
-    hpTrack.style.height = isBoss ? '8px' : '5px';
-    hpTrack.style.background = 'rgba(10, 12, 18, 0.88)';
-    hpTrack.style.border = isBoss ? '1px solid rgba(200, 155, 60, 0.8)' : '1px solid rgba(255,255,255,0.22)';
+    hpTrack.style.background = 'rgba(8, 10, 15, 0.92)';
     hpTrack.style.borderRadius = '2px';
     hpTrack.style.overflow = 'hidden';
+    hpTrack.style.position = 'relative';
+    hpTrack.style.zIndex = '1';
 
     const hpFill = document.createElement('div');
     hpFill.style.height = '100%';
     hpFill.style.width = '100%';
-    hpFill.style.background = isPlayer ? '#38b000' : isBoss ? '#d90429' : '#e03e3e';
     hpTrack.appendChild(hpFill);
-    root.appendChild(hpTrack);
 
-    // Cast bar container
+    const resTrack = document.createElement('div');
+    resTrack.style.height = '3px';
+    resTrack.style.background = 'rgba(8, 10, 15, 0.92)';
+    resTrack.style.border = '1px solid rgba(15, 23, 42, 0.9)';
+    resTrack.style.borderTop = 'none';
+    resTrack.style.borderRadius = '0 0 2px 2px';
+    resTrack.style.overflow = 'hidden';
+    resTrack.style.display = 'none';
+
+    const resFill = document.createElement('div');
+    resFill.style.height = '100%';
+    resFill.style.width = '100%';
+    resTrack.appendChild(resFill);
+
+    barStack.appendChild(dragonSvg);
+    barStack.appendChild(hpTrack);
+    barStack.appendChild(resTrack);
+
     const castWrap = document.createElement('div');
-    castWrap.style.width = isBoss ? '164px' : '108px';
-    castWrap.style.display = 'none';
-    castWrap.style.marginTop = '2px';
-    castWrap.style.background = 'rgba(11, 13, 20, 0.94)';
-    castWrap.style.borderRadius = '3px';
-    castWrap.style.padding = '1px';
+    castWrap.style.width = '88px';
+    castWrap.style.height = '11px';
+    castWrap.style.background = 'rgba(10, 12, 18, 0.94)';
+    castWrap.style.border = '1px solid #f59e0b';
+    castWrap.style.borderRadius = '2px';
     castWrap.style.position = 'relative';
-
-    const castBarTrack = document.createElement('div');
-    castBarTrack.style.width = '100%';
-    castBarTrack.style.height = '13px';
-    castBarTrack.style.background = 'rgba(20, 22, 32, 0.9)';
-    castBarTrack.style.position = 'relative';
-    castBarTrack.style.overflow = 'hidden';
-    castBarTrack.style.borderRadius = '2px';
+    castWrap.style.overflow = 'hidden';
+    castWrap.style.display = 'none';
 
     const castFill = document.createElement('div');
     castFill.style.height = '100%';
     castFill.style.width = '0%';
-    castBarTrack.appendChild(castFill);
+    castFill.style.background = 'linear-gradient(90deg, #d97706, #fbbf24)';
 
-    const castOverlay = document.createElement('div');
-    castOverlay.style.position = 'absolute';
-    castOverlay.style.inset = '0';
-    castOverlay.style.display = 'flex';
-    castOverlay.style.alignItems = 'center';
-    castOverlay.style.justifyContent = 'space-between';
-    castOverlay.style.padding = '0 4px';
-    castOverlay.style.fontSize = '9px';
-    castOverlay.style.fontWeight = '700';
-    castOverlay.style.color = '#ffffff';
-    castOverlay.style.textShadow = '0 1px 2px rgba(0,0,0,0.95)';
+    const castLabel = document.createElement('div');
+    castLabel.className = 'mmo-text-stroke';
+    castLabel.style.position = 'absolute';
+    castLabel.style.inset = '0';
+    castLabel.style.fontSize = '8.5px';
+    castLabel.style.lineHeight = '10px';
+    castLabel.style.textAlign = 'center';
+    castLabel.style.color = '#fffbeb';
+    castLabel.style.fontWeight = '700';
 
-    const castBadge = document.createElement('span');
-    castBadge.style.marginRight = '3px';
-    const castLabel = document.createElement('span');
-    castLabel.style.overflow = 'hidden';
-    castLabel.style.textOverflow = 'ellipsis';
-    castLabel.style.whiteSpace = 'nowrap';
+    castWrap.appendChild(castFill);
+    castWrap.appendChild(castLabel);
 
-    castOverlay.appendChild(castBadge);
-    castOverlay.appendChild(castLabel);
-    castBarTrack.appendChild(castOverlay);
-    castWrap.appendChild(castBarTrack);
+    // Raid Target Marker (大饼 on Main Tank, 骷髅 on Focus Target!)
+    const raidMarkerEl = document.createElement('div');
+    raidMarkerEl.style.display = 'none';
+    raidMarkerEl.style.position = 'relative';
+    raidMarkerEl.style.zIndex = '65';
+    raidMarkerEl.style.marginBottom = '2px';
+    raidMarkerEl.style.transform = 'scale(1.22)';
+    raidMarkerEl.style.filter = 'drop-shadow(0 2px 5px rgba(0,0,0,0.95))';
+
+    // Warm ornate tactical party speech bubble (auto-fading, non-obstructive)
+    const speechBubbleEl = document.createElement('div');
+    speechBubbleEl.style.display = 'none';
+    speechBubbleEl.style.marginBottom = '3px';
+    speechBubbleEl.style.padding = '2px 8px';
+    speechBubbleEl.style.borderRadius = '8px';
+    speechBubbleEl.style.background = 'linear-gradient(180deg, rgba(28, 22, 16, 0.94) 0%, rgba(16, 13, 10, 0.96) 100%)';
+    speechBubbleEl.style.border = '1px solid #d4a442';
+    speechBubbleEl.style.boxShadow = '0 2px 10px rgba(0,0,0,0.7)';
+    speechBubbleEl.style.color = '#fef3c7';
+    speechBubbleEl.style.fontFamily = "'Inter', sans-serif";
+    speechBubbleEl.style.fontSize = '10px';
+    speechBubbleEl.style.fontWeight = '700';
+    speechBubbleEl.style.whiteSpace = 'nowrap';
+    speechBubbleEl.style.lineHeight = '1.2';
+
+    // Crisp Comic-Style OT Exclamation Callout Bubble above squishy party members!
+    const otBubbleEl = document.createElement('div');
+    otBubbleEl.style.display = 'none';
+    otBubbleEl.style.marginBottom = '3px';
+    otBubbleEl.style.padding = '2px 7px';
+    otBubbleEl.style.borderRadius = '8px';
+    otBubbleEl.style.background = 'linear-gradient(180deg, #dc2626 0%, #991b1b 100%)';
+    otBubbleEl.style.border = '1.5px solid #fde047';
+    otBubbleEl.style.boxShadow = '0 2px 8px rgba(0,0,0,0.65)';
+    otBubbleEl.style.color = '#fffbeb';
+    otBubbleEl.style.fontFamily = "'Inter', sans-serif";
+    otBubbleEl.style.fontSize = '10px';
+    otBubbleEl.style.fontWeight = '900';
+    otBubbleEl.style.letterSpacing = '0.02em';
+    otBubbleEl.style.whiteSpace = 'nowrap';
+    otBubbleEl.style.lineHeight = '1.15';
+
+    root.appendChild(speechBubbleEl);
+    root.appendChild(otBubbleEl);
+    root.appendChild(raidMarkerEl);
+    root.appendChild(nameRow);
+    root.appendChild(barStack);
     root.appendChild(castWrap);
-
     this.container.appendChild(root);
-    nodes = { root, nameEl, hpFill, castWrap, castFill, castLabel, castBadge };
-    this.plates.set(unitId, nodes);
-    return nodes;
+
+    const plate: UnitPlate = {
+      root,
+      raidMarkerEl,
+      speechBubbleEl,
+      otBubbleEl,
+      dragonSvg,
+      nameRow,
+      roleIconWrap,
+      nameEl,
+      hpTrack,
+      hpFill,
+      resTrack,
+      resFill,
+      castWrap,
+      castFill,
+      castLabel,
+      lastVisualKey: '',
+      lastDragonKind: '',
+      lastMarkerKind: '',
+      lastNameText: '',
+      lastOtText: '',
+      lastHpPct: -1,
+      lastResPct: -1,
+      lastCastKey: '',
+      lastX: -9999,
+      lastY: -9999,
+      visible: true,
+    };
+    this.plates.set(unitId, plate);
+    return plate;
   }
 
-  private getOrCreateFellowPlate(fellowId: string): FellowPlateNodes {
-    let nodes = this.fellowPlates.get(fellowId);
-    if (nodes) return nodes;
+  private getOrCreateFellowPlate(fellowId: string): FellowPlate {
+    const existing = this.fellowPlates.get(fellowId);
+    if (existing) return existing;
 
+    // Ultra-quiet background passerby indicator — ZERO HP bar, ZERO chat bubbles over combat
     const root = document.createElement('div');
     root.style.position = 'absolute';
-    root.style.left = '0';
-    root.style.top = '0';
+    root.style.left = '0px';
+    root.style.top = '0px';
     root.style.pointerEvents = 'none';
     root.style.willChange = 'transform';
     root.style.display = 'flex';
     root.style.flexDirection = 'column';
     root.style.alignItems = 'center';
     root.style.gap = '1px';
-    root.style.zIndex = '8';
+    root.style.zIndex = '3';
+    root.style.opacity = '0.42';
 
     const bubbleEl = document.createElement('div');
     bubbleEl.style.display = 'none';
-    bubbleEl.style.marginBottom = '3px';
-    bubbleEl.style.padding = '2px 7px';
-    bubbleEl.style.borderRadius = '4px';
-    bubbleEl.style.background = 'rgba(13, 18, 28, 0.92)';
-    bubbleEl.style.border = '1px solid rgba(56, 189, 248, 0.65)';
-    bubbleEl.style.color = '#e0f2fe';
-    bubbleEl.style.fontSize = '10px';
-    bubbleEl.style.fontWeight = '600';
-    bubbleEl.style.whiteSpace = 'nowrap';
-    bubbleEl.style.boxShadow = '0 2px 6px rgba(0,0,0,0.65)';
-    root.appendChild(bubbleEl);
 
-    const nameEl = document.createElement('span');
-    nameEl.style.fontSize = '10px';
-    nameEl.style.fontWeight = '700';
-    nameEl.style.color = '#5eead4';
-    nameEl.style.textShadow = '0 1px 3px rgba(0,0,0,0.95)';
-    nameEl.style.whiteSpace = 'nowrap';
-    root.appendChild(nameEl);
+    const row = document.createElement('div');
+    row.className = 'mmo-text-stroke';
+    row.style.display = 'flex';
+    row.style.alignItems = 'center';
+    row.style.gap = '2px';
+    row.style.whiteSpace = 'nowrap';
+    row.style.fontFamily = "'Inter', sans-serif";
+    row.style.fontSize = '8.5px';
+    row.style.fontWeight = '600';
+    row.style.lineHeight = '1';
 
     const guildEl = document.createElement('span');
-    guildEl.style.fontSize = '9px';
-    guildEl.style.fontWeight = '600';
-    guildEl.style.color = '#93c5fd';
-    guildEl.style.textShadow = '0 1px 3px rgba(0,0,0,0.95)';
-    guildEl.style.whiteSpace = 'nowrap';
-    root.appendChild(guildEl);
+    guildEl.style.display = 'none';
 
+    const nameEl = document.createElement('span');
+    nameEl.style.color = '#94a3b8';
+
+    row.appendChild(guildEl);
+    row.appendChild(nameEl);
+    root.appendChild(bubbleEl);
+    root.appendChild(row);
     this.container.appendChild(root);
-    nodes = { root, bubbleEl, nameEl, guildEl };
-    this.fellowPlates.set(fellowId, nodes);
-    return nodes;
+
+    const fp: FellowPlate = {
+      root,
+      guildEl,
+      nameEl,
+      bubbleEl,
+      lastTextKey: '',
+      lastBubble: '',
+      lastX: -9999,
+      lastY: -9999,
+      visible: true,
+    };
+    this.fellowPlates.set(fellowId, fp);
+    return fp;
   }
 
   public update(
-    dt: number,
+    dtSec: number,
     camera: THREE.Camera,
     width: number,
     height: number,
-    unitPositions: Map<string, { x: number; y: number; z: number; unit: UnitState }>,
+    snapshot: SimSnapshot | null,
+    unitPositions: Map<string, { x: number; y: number; z: number }>,
     showPlates: boolean,
-    fellowPositions?: Map<string, { x: number; y: number; z: number; fellow: FellowPlayerState }>,
+    lang: Locale,
+    fellowPositions?: Map<string, { x: number; y: number; z: number }>,
   ): void {
-    // 1. Update Floating Combat Text
-    for (const f of this.fctPool) {
-      if (!f.active) continue;
-      f.elapsed += dt;
-      const t = f.elapsed / f.duration;
-      if (t >= 1) {
-        f.active = false;
-        f.el.style.display = 'none';
+    // 1. Update floating combat numbers
+    for (let i = this.texts.length - 1; i >= 0; i--) {
+      const item = this.texts[i];
+      item.age += dtSec;
+      if (item.age >= item.maxAge) {
+        this.recycleTextElement(item.el);
+        this.texts.splice(i, 1);
+        continue;
+      }
+      item.worldPos.y += item.vy * dtSec;
+      const progress = item.age / item.maxAge;
+      this.tmpVec.copy(item.worldPos).project(camera);
+
+      if (this.tmpVec.z < -1 || this.tmpVec.z > 1) {
+        item.el.style.opacity = '0';
         continue;
       }
 
-      _proj.copy(f.worldPos).project(camera);
-      if (_proj.z < -1 || _proj.z > 1) {
-        f.el.style.display = 'none';
-        continue;
-      }
-      f.el.style.display = 'block';
-      const sx = (_proj.x * 0.5 + 0.5) * width + f.driftX * t;
-      const sy = (-_proj.y * 0.5 + 0.5) * height - f.riseSpeed * t;
+      const sx = (this.tmpVec.x * 0.5 + 0.5) * width + item.offsetX;
+      const sy = (-this.tmpVec.y * 0.5 + 0.5) * height;
+      const scale =
+        item.kind === 'CRIT'
+          ? progress < 0.16
+            ? 1.38 - progress * 1.4
+            : 1.05
+          : 1.0;
+      const alpha = progress > 0.65 ? 1 - (progress - 0.65) / 0.35 : 1;
 
-      // WoW-style crit pop: 1.6x -> 1.0x quickly, then hold
-      let scale = 1.0;
-      if (f.isCrit) {
-        scale = t < 0.18 ? 1.6 - (t / 0.18) * 0.6 : 1.0;
-      }
-      const opacity = t > 0.65 ? Math.max(0, 1 - (t - 0.65) / 0.35) : 1;
-
-      f.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(2)})`;
-      f.el.style.opacity = opacity.toFixed(2);
+      item.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(2)})`;
+      item.el.style.opacity = alpha.toFixed(2);
     }
 
-    // 2. Update Overhead Unit Nameplates & Cast Bars
-    const activeIds = new Set<string>();
-    if (showPlates) {
-      for (const [id, entry] of unitPositions.entries()) {
-        const u = entry.unit;
-        if (u.hp <= 0) continue;
-        // Show overhead plates for all enemies + any casting player hero
-        if (u.isPlayer && !u.castState) continue;
-
-        activeIds.add(id);
-        const plate = this.getOrCreatePlate(id, Boolean(u.isBoss), u.isPlayer);
-
-        _proj.set(entry.x, entry.y, entry.z).project(camera);
-        if (_proj.z < -1 || _proj.z > 1) {
+    if (!snapshot || !showPlates) {
+      for (const plate of this.plates.values()) {
+        if (plate.visible) {
           plate.root.style.display = 'none';
-          continue;
-        }
-        plate.root.style.display = 'flex';
-        const sx = (_proj.x * 0.5 + 0.5) * width;
-        const sy = (-_proj.y * 0.5 + 0.5) * height;
-        plate.root.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
-
-        const lang = renderBridge.lang;
-        const displayName = u.isPlayer
-          ? localizeHeroName(lang, u.classId, u.name)
-          : localizeEnemyName(lang, u.archetypeId, u.name);
-        const isHardTarget = !u.isPlayer && renderBridge.snapshot?.manualControl.hardTargetId === u.id;
-        plate.nameEl.textContent = u.isBoss
-          ? `★ ${displayName} (Lv ${u.level})`
-          : isHardTarget
-          ? `▸ ${displayName} ◂`
-          : displayName;
-        plate.nameEl.style.color = isHardTarget
-          ? '#ffea75'
-          : u.isBoss
-          ? '#ffd166'
-          : u.isPlayer
-          ? '#e8e3d5'
-          : '#f8d7da';
-        const hpPct = Math.max(0, Math.min(100, (u.hp / Math.max(1, u.maxHp)) * 100));
-        plate.hpFill.style.width = `${hpPct.toFixed(1)}%`;
-
-        if (u.castState) {
-          plate.castWrap.style.display = 'block';
-          const progress = Math.max(
-            0,
-            Math.min(100, ((u.castState.totalTicks - u.castState.remainingTicks) / Math.max(1, u.castState.totalTicks)) * 100),
-          );
-          plate.castFill.style.width = `${progress.toFixed(1)}%`;
-          plate.castLabel.textContent = localizeSkillName(lang, u.castState.skillId, u.castState.skillName);
-
-          if (u.castState.interruptible) {
-            plate.castWrap.style.border = '1px solid #ffd166';
-            plate.castWrap.style.boxShadow = '0 0 8px rgba(255, 209, 102, 0.55)';
-            plate.castFill.style.background = u.isPlayer ? '#38bdf8' : '#f59e0b';
-            plate.castBadge.textContent = '✦'; // Glowing Spark = Interruptible
-            plate.castBadge.style.color = '#ffd166';
-          } else {
-            plate.castWrap.style.border = '1px solid #94a3b8';
-            plate.castWrap.style.boxShadow = 'none';
-            plate.castFill.style.background = '#94a3b8';
-            plate.castBadge.textContent = '🛡'; // Shield Icon = Uninterruptible
-            plate.castBadge.style.color = '#cbd5e1';
-          }
-        } else {
-          plate.castWrap.style.display = 'none';
+          plate.visible = false;
         }
       }
-    }
-
-    // Remove stale unit plates
-    for (const [id, plate] of this.plates.entries()) {
-      if (!activeIds.has(id)) {
-        plate.root.remove();
-        this.plates.delete(id);
-      }
-    }
-
-    // 3. Update Simulated MMO Fellow Player Nameplates & Speech Bubbles
-    const activeFellowIds = new Set<string>();
-    if (showPlates && fellowPositions) {
-      for (const [id, entry] of fellowPositions.entries()) {
-        activeFellowIds.add(id);
-        const fp = this.getOrCreateFellowPlate(id);
-        _proj.set(entry.x, entry.y, entry.z).project(camera);
-        if (_proj.z < -1 || _proj.z > 1) {
+      for (const fp of this.fellowPlates.values()) {
+        if (fp.visible) {
           fp.root.style.display = 'none';
-          continue;
+          fp.visible = false;
         }
-        fp.root.style.display = 'flex';
-        const sx = (_proj.x * 0.5 + 0.5) * width;
-        const sy = (-_proj.y * 0.5 + 0.5) * height;
-        fp.root.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
-        fp.nameEl.textContent = `${entry.fellow.name} Lv.${entry.fellow.level}`;
-        fp.guildEl.textContent = `<${entry.fellow.guild}>`;
-        if (entry.fellow.emoteText) {
-          fp.bubbleEl.style.display = 'block';
-          fp.bubbleEl.textContent = entry.fellow.emoteText;
+      }
+      return;
+    }
+
+    // Tick party tactical speech bubble timers & per-hero cooldowns
+    for (const [uid, cd] of this.partySpeechCooldowns.entries()) {
+      const next = cd - dtSec;
+      if (next <= 0) this.partySpeechCooldowns.delete(uid);
+      else this.partySpeechCooldowns.set(uid, next);
+    }
+    for (const [uid, sp] of this.partySpeeches.entries()) {
+      sp.remainingSec -= dtSec;
+      if (sp.remainingSec <= 0) this.partySpeeches.delete(uid);
+    }
+
+    this.activeUnitIds.clear();
+    const hardTargetId = snapshot.manualControl?.hardTargetId ?? null;
+    const isWarRigDeployed = Boolean(snapshot.warRig?.deployed);
+
+    // Determine Main Tank (大饼) and Primary Focus Target (骷髅)
+    const mainTankUnit =
+      snapshot.party.find((p) => p.hp > 0 && p.role === 'TANK' && p.isMainCharacter) ??
+      snapshot.party.find((p) => p.hp > 0 && p.role === 'TANK') ??
+      null;
+    const mainTankId = mainTankUnit?.id ?? null;
+
+    const livingEnemies = snapshot.enemies.filter((e) => e.hp > 0);
+    const primaryFocusEnemy =
+      (hardTargetId ? livingEnemies.find((e) => e.id === hardTargetId) : null) ??
+      livingEnemies.find((e) => e.isBoss) ??
+      livingEnemies.find((e) => (e as { isRareElite?: boolean }).isRareElite) ??
+      (mainTankUnit?.currentTargetId
+        ? livingEnemies.find((e) => e.id === mainTankUnit.currentTargetId)
+        : null) ??
+      livingEnemies[0] ??
+      null;
+    const primaryFocusEnemyId = primaryFocusEnemy?.id ?? null;
+
+    // Track which non-tank party heroes currently have enemy aggro (OT!) for crisp comic exclamation callouts
+    const otTargetedIds = new Set<string>();
+    for (let i = 0; i < snapshot.enemies.length; i++) {
+      const e = snapshot.enemies[i];
+      if (e.hp > 0 && e.currentTargetId) {
+        otTargetedIds.add(e.currentTargetId);
+      }
+    }
+
+    const processUnit = (u: UnitState) => {
+      if (u.hp <= 0) return;
+      if (u.isPlayer && isWarRigDeployed) return;
+
+      const pos = unitPositions.get(u.id);
+      if (!pos) return;
+
+      const category = classifyUnitPlate(u);
+      const isHardTarget = !u.isPlayer && hardTargetId === u.id;
+      const raidMarker = resolveRaidMarker(u, primaryFocusEnemyId, mainTankId);
+
+      // Note: unitPositions.y is already rig.heightOffset (top of character head)
+      const yOffset =
+        category === 'ENEMY_BOSS_ELITE' || category === 'ENEMY_RARE_ELITE'
+          ? 0.52
+          : u.isPlayer
+          ? 0.34
+          : 0.24;
+
+      this.tmpVec.set(pos.x, pos.y + yOffset, pos.z).project(camera);
+      if (
+        this.tmpVec.z < -1 ||
+        this.tmpVec.z > 1 ||
+        this.tmpVec.x < -1.12 ||
+        this.tmpVec.x > 1.12 ||
+        this.tmpVec.y < -1.12 ||
+        this.tmpVec.y > 1.12
+      ) {
+        return;
+      }
+
+      this.activeUnitIds.add(u.id);
+      const plate = this.getOrCreatePlate(u.id);
+      if (!plate.visible) {
+        plate.root.style.display = 'flex';
+        plate.visible = true;
+      }
+
+      const sx = (this.tmpVec.x * 0.5 + 0.5) * width;
+      const sy = (-this.tmpVec.y * 0.5 + 0.5) * height;
+      if (Math.abs(sx - plate.lastX) > 0.35 || Math.abs(sy - plate.lastY) > 0.35) {
+        plate.root.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        plate.lastX = sx;
+        plate.lastY = sy;
+      }
+
+      // Raid Target Marker (大饼 on Main Tank, 骷髅 on Focus Target!)
+      const nextMarker: RaidMarkerKind | '' = raidMarker ?? '';
+      if (plate.lastMarkerKind !== nextMarker) {
+        plate.lastMarkerKind = nextMarker;
+        if (nextMarker) {
+          plate.raidMarkerEl.innerHTML = RAID_MARKER_SVG[nextMarker];
+          plate.raidMarkerEl.setAttribute('data-raid-marker', nextMarker);
+          plate.raidMarkerEl.style.display = 'block';
         } else {
-          fp.bubbleEl.style.display = 'none';
+          plate.raidMarkerEl.removeAttribute('data-raid-marker');
+          plate.raidMarkerEl.style.display = 'none';
+        }
+      }
+
+      const rawName = u.isPlayer
+        ? localizeHeroName(lang, u.classId, u.name)
+        : localizeEnemyName(lang, u.archetypeId, u.name);
+      const shortHero = rawName.split(/\s+/)[0] ?? rawName;
+      const fullLabel =
+        category === 'MAIN_CHARACTER'
+          ? `★ ${shortHero}`
+          : category === 'PARTY_MEMBER'
+          ? shortHero
+          : category === 'ENEMY_GOLDEN_GOBLIN'
+          ? lang === 'zh'
+            ? `✦ 藏宝地精 ${u.level}级`
+            : `✦ Goblin Lv.${u.level}`
+          : category === 'ENEMY_RARE_ELITE'
+          ? lang === 'zh'
+            ? `◆ 银龙稀有 ${u.level}级`
+            : `◆ Rare Lv.${u.level}`
+          : category === 'ENEMY_BOSS_ELITE'
+          ? lang === 'zh'
+            ? `☠ ${u.level}级`
+            : `☠ Lv.${u.level}`
+          : lang === 'zh'
+          ? `${u.level}级`
+          : `Lv.${u.level}`;
+
+      if (plate.lastNameText !== fullLabel) {
+        plate.nameEl.textContent = fullLabel;
+        plate.lastNameText = fullLabel;
+      }
+
+      const hasStagger = !u.isPlayer && Boolean(u.maxStagger && u.maxStagger > 0);
+      const isStaggered = Boolean(u.staggeredTicks && u.staggeredTicks > 0);
+      const visualKey = `${category}|${u.role}|${u.resourceType}|${isHardTarget ? '1' : '0'}|${hasStagger ? '1' : '0'}|${isStaggered ? '1' : '0'}`;
+      if (plate.lastVisualKey !== visualKey) {
+        plate.lastVisualKey = visualKey;
+        const desiredDragon: '' | 'GOLD' | 'SILVER' =
+          category === 'ENEMY_BOSS_ELITE'
+            ? 'GOLD'
+            : category === 'ENEMY_RARE_ELITE'
+            ? 'SILVER'
+            : '';
+        if (plate.lastDragonKind !== desiredDragon) {
+          plate.lastDragonKind = desiredDragon;
+          if (desiredDragon === 'GOLD') {
+            plate.dragonSvg.innerHTML = GOLDEN_DRAGON_BORDER_SVG;
+            plate.dragonSvg.style.display = 'block';
+          } else if (desiredDragon === 'SILVER') {
+            plate.dragonSvg.innerHTML = SILVER_DRAGON_BORDER_SVG;
+            plate.dragonSvg.style.display = 'block';
+          } else {
+            plate.dragonSvg.style.display = 'none';
+          }
+        }
+
+        if (category === 'MAIN_CHARACTER') {
+          plate.root.style.zIndex = '16';
+          plate.roleIconWrap.style.display = 'inline-flex';
+          plate.roleIconWrap.innerHTML = ROLE_ICON_SVG[u.role];
+          plate.nameEl.style.fontSize = '10.5px';
+          plate.nameEl.style.color = '#fde047';
+          plate.hpTrack.style.width = '82px';
+          plate.hpTrack.style.height = '7px';
+          plate.hpTrack.style.border = '1.5px solid #fde047';
+          plate.hpFill.style.background = 'linear-gradient(90deg, #16a34a, #4ade80)';
+          plate.resTrack.style.display = 'block';
+          plate.resTrack.style.width = '82px';
+          plate.resFill.style.background = RESOURCE_COLORS[u.resourceType] ?? '#3b82f6';
+        } else if (category === 'PARTY_MEMBER') {
+          plate.root.style.zIndex = '15';
+          plate.roleIconWrap.style.display = 'inline-flex';
+          plate.roleIconWrap.innerHTML = ROLE_ICON_SVG[u.role];
+          plate.nameEl.style.fontSize = '9.5px';
+          plate.nameEl.style.color = '#67e8f9';
+          plate.hpTrack.style.width = '72px';
+          plate.hpTrack.style.height = '6px';
+          plate.hpTrack.style.border = '1px solid #38bdf8';
+          plate.hpFill.style.background = 'linear-gradient(90deg, #15803d, #22c55e)';
+          plate.resTrack.style.display = 'block';
+          plate.resTrack.style.width = '72px';
+          plate.resFill.style.background = RESOURCE_COLORS[u.resourceType] ?? '#3b82f6';
+        } else if (category === 'ENEMY_RARE_ELITE') {
+          // Authentic Silver-Dragon Rare Elite Nameplate!
+          plate.root.style.zIndex = isHardTarget ? '15' : '13';
+          plate.roleIconWrap.style.display = 'none';
+          plate.nameEl.style.fontSize = '10px';
+          plate.nameEl.style.color = '#e2e8f0';
+          plate.hpTrack.style.width = '106px';
+          plate.hpTrack.style.height = '8px';
+          plate.hpTrack.style.border = isHardTarget ? '1.5px solid #f8fafc' : '1px solid #94a3b8';
+          plate.hpFill.style.background = 'linear-gradient(90deg, #7f1d1d, #dc2626)';
+          plate.resTrack.style.display = hasStagger ? 'block' : 'none';
+          plate.resTrack.style.width = '106px';
+          plate.resFill.style.background = 'linear-gradient(90deg, #64748b, #cbd5e1)';
+        } else if (category === 'ENEMY_GOLDEN_GOBLIN') {
+          plate.root.style.zIndex = '15';
+          plate.roleIconWrap.style.display = 'none';
+          plate.nameEl.style.fontSize = '10px';
+          plate.nameEl.style.color = '#fef08a';
+          plate.hpTrack.style.width = '86px';
+          plate.hpTrack.style.height = '7px';
+          plate.hpTrack.style.border = '1.5px solid #fde047';
+          plate.hpFill.style.background = 'linear-gradient(90deg, #ca8a04, #facc15)';
+          plate.resTrack.style.display = 'none';
+        } else if (category === 'ENEMY_BOSS_ELITE') {
+          plate.root.style.zIndex = isHardTarget ? '14' : '12';
+          plate.roleIconWrap.style.display = 'none';
+          plate.nameEl.style.fontSize = '10px';
+          plate.nameEl.style.color = '#fef08a';
+          plate.hpTrack.style.width = '106px';
+          plate.hpTrack.style.height = '8px';
+          plate.hpTrack.style.border = isHardTarget
+            ? '1.5px solid #fde047'
+            : '1px solid #d97706';
+          plate.hpFill.style.background = 'linear-gradient(90deg, #991b1b, #ef4444)';
+          plate.resTrack.style.display = hasStagger ? 'block' : 'none';
+          plate.resTrack.style.width = '106px';
+          plate.resFill.style.background = isStaggered
+            ? 'linear-gradient(90deg, #ef4444, #fde047)'
+            : 'linear-gradient(90deg, #b45309, #f59e0b)';
+        } else if (category === 'ENEMY_HOSTILE') {
+          plate.root.style.zIndex = isHardTarget ? '12' : '9';
+          plate.roleIconWrap.style.display = 'none';
+          plate.nameEl.style.fontSize = '8.5px';
+          plate.nameEl.style.color = isHardTarget ? '#fee2e2' : '#fca5a5';
+          plate.hpTrack.style.width = isHardTarget ? '72px' : '60px';
+          plate.hpTrack.style.height = isHardTarget ? '6.5px' : '5.5px';
+          plate.hpTrack.style.border = isHardTarget
+            ? '1.5px solid #fca5a5'
+            : '1px solid rgba(220, 38, 38, 0.85)';
+          plate.hpFill.style.background = 'linear-gradient(90deg, #b91c1c, #ef4444)';
+          plate.resTrack.style.display = 'none';
+        } else {
+          // Neutral unengaged mob — restrained slim yellow bar
+          plate.root.style.zIndex = '7';
+          plate.roleIconWrap.style.display = 'none';
+          plate.nameEl.style.fontSize = '8.5px';
+          plate.nameEl.style.color = '#fde68a';
+          plate.hpTrack.style.width = '52px';
+          plate.hpTrack.style.height = '4.5px';
+          plate.hpTrack.style.border = '1px solid rgba(202, 138, 4, 0.65)';
+          plate.hpFill.style.background = '#eab308';
+          plate.resTrack.style.display = 'none';
+        }
+      }
+
+      const hpPct = Math.round(Math.max(0, Math.min(100, (u.hp / Math.max(1, u.maxHp)) * 100)) * 2) / 2;
+      if (hpPct !== plate.lastHpPct) {
+        plate.hpFill.style.width = `${hpPct}%`;
+        plate.lastHpPct = hpPct;
+      }
+
+      if (u.isPlayer) {
+        const resPct = Math.round(
+          Math.max(0, Math.min(100, (u.resource / Math.max(1, u.maxResource)) * 100)) * 2,
+        ) / 2;
+        if (resPct !== plate.lastResPct) {
+          plate.resFill.style.width = `${resPct}%`;
+          plate.lastResPct = resPct;
+        }
+      } else if (hasStagger && u.maxStagger) {
+        const stPct = isStaggered
+          ? Math.round(Math.min(100, ((u.staggeredTicks ?? 0) / 40) * 100))
+          : Math.round(Math.max(0, Math.min(100, ((u.stagger ?? 0) / u.maxStagger) * 100)));
+        if (stPct !== plate.lastResPct) {
+          plate.resFill.style.width = `${stPct}%`;
+          plate.lastResPct = stPct;
+        }
+      }
+
+      if (u.castState) {
+        const pct = Math.round(
+          Math.max(0, Math.min(100, ((u.castState.totalTicks - u.castState.remainingTicks) / Math.max(1, u.castState.totalTicks)) * 100)),
+        );
+        const castKey = `${u.castState.skillId}:${pct}:${u.castState.interruptible ? '1' : '0'}`;
+        if (plate.lastCastKey !== castKey) {
+          plate.castWrap.style.display = 'block';
+          plate.castFill.style.width = `${pct}%`;
+          plate.castFill.style.background = u.castState.interruptible
+            ? 'linear-gradient(90deg, #b91c1c, #f59e0b)'
+            : 'linear-gradient(90deg, #0284c7, #38bdf8)';
+          plate.castLabel.textContent = u.castState.interruptible ? '⚡ !' : '✦';
+          plate.lastCastKey = castKey;
+        }
+      } else if (plate.lastCastKey !== '') {
+        plate.castWrap.style.display = 'none';
+        plate.lastCastKey = '';
+      }
+      // Comic-crisp OT Exclamation Bubble above ranged/healer heroes when a monster chases them!
+      const isOtAlert = u.isPlayer && u.role !== 'TANK' && otTargetedIds.has(u.id);
+      const otText = isOtAlert
+        ? lang === 'zh'
+          ? u.role === 'HEALER'
+            ? '! 救命！治疗OT了！'
+            : '! 救命！OT了！'
+          : u.role === 'HEALER'
+          ? '! HELP! HEALER AGGRO!'
+          : '! HELP! AGGRO!'
+        : '';
+      if (plate.lastOtText !== otText) {
+        plate.lastOtText = otText;
+        if (otText) {
+          plate.otBubbleEl.textContent = otText;
+          plate.otBubbleEl.style.display = 'block';
+        } else {
+          plate.otBubbleEl.style.display = 'none';
+        }
+      }
+
+      // Party Tactical Speech Bubble (shown when no urgent OT bubble is covering the unit)
+      const speech = u.isPlayer && !otText ? this.partySpeeches.get(u.id) : undefined;
+      if (speech) {
+        plate.speechBubbleEl.textContent = speech.text;
+        plate.speechBubbleEl.style.display = 'block';
+        const fade = speech.remainingSec < 0.45 ? Math.max(0, speech.remainingSec / 0.45) : 1;
+        plate.speechBubbleEl.style.opacity = fade.toFixed(2);
+      } else if (plate.speechBubbleEl.style.display !== 'none') {
+        plate.speechBubbleEl.style.display = 'none';
+      }
+    };
+
+    for (let i = 0; i < snapshot.party.length; i++) {
+      processUnit(snapshot.party[i]);
+    }
+    for (let i = 0; i < snapshot.enemies.length; i++) {
+      processUnit(snapshot.enemies[i]);
+    }
+
+    for (const [id, plate] of this.plates) {
+      if (!this.activeUnitIds.has(id)) {
+        if (plate.visible) {
+          plate.root.style.display = 'none';
+          plate.visible = false;
         }
       }
     }
-    for (const [id, fp] of this.fellowPlates.entries()) {
-      if (!activeFellowIds.has(id)) {
-        fp.root.remove();
-        this.fellowPlates.delete(id);
+
+    // 3. Restrained Fellow Player Tags (NO HP bar — subtle <Guild> Name + occasional emote bubble)
+    this.activeFellowIds.clear();
+    const fellows: FellowPlayerState[] = snapshot.fellowRealm?.players ?? [];
+    for (let i = 0; i < fellows.length; i++) {
+      const f = fellows[i];
+      const pos = fellowPositions?.get(f.id) ?? unitPositions.get(f.id);
+      if (!pos) continue;
+
+      this.tmpVec.set(pos.x, pos.y + 0.16, pos.z).project(camera);
+      if (
+        this.tmpVec.z < -1 ||
+        this.tmpVec.z > 1 ||
+        this.tmpVec.x < -1.1 ||
+        this.tmpVec.x > 1.1 ||
+        this.tmpVec.y < -1.1 ||
+        this.tmpVec.y > 1.1
+      ) {
+        continue;
+      }
+
+      this.activeFellowIds.add(f.id);
+      const fp = this.getOrCreateFellowPlate(f.id);
+      if (!fp.visible) {
+        fp.root.style.display = 'flex';
+        fp.visible = true;
+      }
+
+      const sx = (this.tmpVec.x * 0.5 + 0.5) * width;
+      const sy = (-this.tmpVec.y * 0.5 + 0.5) * height;
+      if (Math.abs(sx - fp.lastX) > 0.45 || Math.abs(sy - fp.lastY) > 0.45) {
+        fp.root.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        fp.lastX = sx;
+        fp.lastY = sy;
+      }
+
+      const nText = f.name;
+      if (fp.lastTextKey !== nText) {
+        fp.nameEl.textContent = nText;
+        fp.lastTextKey = nText;
+      }
+      // Keep battlefield clean — fellow chat stays inside collapsible Realm Chat panel, never over 3D combat
+      if (fp.lastBubble !== '') {
+        fp.bubbleEl.style.display = 'none';
+        fp.lastBubble = '';
+      }
+    }
+
+    for (const [id, fp] of this.fellowPlates) {
+      if (!this.activeFellowIds.has(id) && fp.visible) {
+        fp.root.style.display = 'none';
+        fp.visible = false;
       }
     }
   }
 
-  public dispose(): void {
-    for (const f of this.fctPool) f.el.remove();
-    this.fctPool = [];
-    for (const p of this.plates.values()) p.root.remove();
+  public clear(): void {
+    for (const item of this.texts) {
+      item.el.remove();
+    }
+    this.texts = [];
+    for (const el of this.textPool) {
+      el.remove();
+    }
+    this.textPool = [];
+    for (const plate of this.plates.values()) {
+      plate.root.remove();
+    }
     this.plates.clear();
-    for (const fp of this.fellowPlates.values()) fp.root.remove();
+    for (const fp of this.fellowPlates.values()) {
+      fp.root.remove();
+    }
     this.fellowPlates.clear();
+  }
+
+  public dispose(): void {
+    this.clear();
   }
 }

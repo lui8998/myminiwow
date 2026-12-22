@@ -97,8 +97,8 @@ export const DawnLogsWCLModal: React.FC = () => {
                   <tr>
                     <th className="py-2 px-3">{lang === 'zh' ? '评分' : 'Parse'}</th>
                     <th className="py-2 px-3">{lang === 'zh' ? '角色' : 'Hero'}</th>
-                    <th className="py-2 px-3 text-right">DPS</th>
-                    <th className="py-2 px-3 text-right">HPS</th>
+                    <th className="py-2 px-3 text-right">{lang === 'zh' ? '秒伤' : 'DPS'}</th>
+                    <th className="py-2 px-3 text-right">{lang === 'zh' ? '秒疗' : 'HPS'}</th>
                     <th className="py-2 px-3 text-right">{lang === 'zh' ? '暴击%' : 'Crit%'}</th>
                     <th className="py-2 px-3 text-right">{lang === 'zh' ? '打断' : 'Int'}</th>
                     <th className="py-2 px-3 text-right">{lang === 'zh' ? '偏斜/碾压' : 'Glance/Crush'}</th>
@@ -114,7 +114,9 @@ export const DawnLogsWCLModal: React.FC = () => {
                       <td className="py-2 px-3 font-sans font-semibold text-[#f3e8d2]">
                         {localizeHeroName(lang, u.classId, u.unitName)}{' '}
                         <span className="text-[10px] text-[#94a3b8] font-mono-nums">
-                          Lv.{u.level} {u.role}
+                          {lang === 'zh'
+                            ? `${u.level}级 ${u.role === 'TANK' ? '坦克' : u.role === 'HEALER' ? '治疗' : '输出'}`
+                            : `Lv.${u.level} ${u.role}`}
                         </span>
                       </td>
                       <td className="py-2 px-3 text-right text-[#fbbf24] font-bold">

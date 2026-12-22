@@ -85,11 +85,12 @@ export class SpatialAudioSynth {
   private noiseBuffer: AudioBuffer | null = null;
 
   private muted = false;
+  private masterVolume = 0.72;
   private environment: AcousticEnvironment = 'DUNGEON_CAVE';
   private timeScale = 1.0;
 
   private ensureContext(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
+    if (this.muted || this.masterVolume <= 0.001 || typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtor =
         window.AudioContext ??
@@ -98,7 +99,7 @@ export class SpatialAudioSynth {
 
       const ctx = new AudioCtor();
       const master = ctx.createGain();
-      master.gain.value = 0.45;
+      master.gain.value = this.masterVolume * 0.62;
       master.connect(ctx.destination);
 
       const dry = ctx.createGain();
@@ -154,8 +155,28 @@ export class SpatialAudioSynth {
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.45, this.ctx.currentTime, 0.02);
+      this.masterGain.gain.setTargetAtTime(muted ? 0 : this.masterVolume * 0.62, this.ctx.currentTime, 0.02);
     }
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public setVolume(vol: number): void {
+    const clamped = Number.isFinite(vol) ? Math.max(0, Math.min(1, vol)) : 0.72;
+    this.masterVolume = clamped;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : clamped * 0.62, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  public getVolume(): number {
+    return this.masterVolume;
+  }
+
+  public unlock(): void {
+    this.ensureContext();
   }
 
   public setEnvironment(env: AcousticEnvironment): void {
@@ -515,6 +536,221 @@ export class SpatialAudioSynth {
       osc.start(now);
       osc.stop(now + 0.68);
     });
+  }
+  /**
+   * 7. Heavy Shield Block Metallic Clank + Oak Buckler Thud
+   */
+  public playShieldBlock(pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pitch = computeBulletTimePitchFactor(this.timeScale);
+    const out = this.createSpatialBus(ctx, pan);
+
+    // Metallic rim ring
+    [520, 945, 1620].forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(hz * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(hz * 0.86 * pitch, now + 0.16);
+      g.gain.setValueAtTime(0.14 / (idx + 1), now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    });
+    // Heavy wooden/iron impact thud
+    const thud = ctx.createOscillator();
+    const tg = ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(145 * pitch, now);
+    thud.frequency.exponentialRampToValueAtTime(48 * pitch, now + 0.12);
+    tg.gain.setValueAtTime(0.26, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    thud.connect(tg);
+    tg.connect(out);
+    thud.start(now);
+    thud.stop(now + 0.15);
+  }
+
+  /**
+   * 8. Crisp Gold Coin Bag Jingle Cascade
+   */
+  public playCoinJingle(pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.createSpatialBus(ctx, pan);
+    [2217.46, 2637.02, 3135.96].forEach((hz, idx) => {
+      const start = now + idx * 0.042;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, start);
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(0.11, start + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0008, start + 0.24);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(start);
+      osc.stop(start + 0.26);
+    });
+  }
+
+  /**
+   * 9. Triumphant Warcraft Level-Up Brass Fanfare & Golden Shimmer
+   */
+  public playLevelUpFanfare(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.createSpatialBus(ctx, 0);
+    // Warm rising heroic C-major brass fifth + octave chord
+    const notes: Array<[number, number, number]> = [
+      [261.63, 0.0, 0.28],
+      [329.63, 0.1, 0.28],
+      [392.0, 0.2, 0.34],
+      [523.25, 0.32, 0.72],
+      [659.25, 0.36, 0.68],
+      [783.99, 0.4, 0.65],
+    ];
+    for (const [hz, offset, dur] of notes) {
+      const start = now + offset;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(hz, start);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1650, start);
+      filter.frequency.exponentialRampToValueAtTime(920, start + dur);
+      g.gain.setValueAtTime(0.001, start);
+      g.gain.linearRampToValueAtTime(0.11, start + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0008, start + dur);
+      osc.connect(filter);
+      filter.connect(g);
+      g.connect(out);
+      osc.start(start);
+      osc.stop(start + dur + 0.04);
+    }
+  }
+
+  /**
+   * 10. Heroic Tank Taunt War-Shout + Shield Slam Snap
+   */
+  public playTauntRoar(pan = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const pitch = computeBulletTimePitchFactor(this.timeScale);
+    const out = this.createSpatialBus(ctx, pan);
+
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(165 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(92 * pitch, now + 0.24);
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(480, now);
+    filter.Q.value = 2.4;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    osc.connect(filter);
+    filter.connect(g);
+    g.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.28);
+  }
+
+  /**
+   * 11. Subtle Procedural Biome Ambient Pulse (Forest birds/wind, Camp bonfire crackle, Dungeon cave breeze)
+   */
+  public playAmbientPulse(biome: 'FOREST' | 'CAMP' | 'DUNGEON'): void {
+    if (this.muted || this.masterVolume <= 0.01) return;
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const pan = (Math.random() - 0.5) * 1.1;
+    const out = this.createSpatialBus(ctx, pan);
+
+    if (biome === 'CAMP') {
+      // Cozy bonfire wood crackle pop + warm low ember hum
+      if (this.noiseBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1900 + Math.random() * 1600, now);
+        bp.Q.value = 3.2;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0005, now);
+        g.gain.linearRampToValueAtTime(0.045, now + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.0005, now + 0.07);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(out);
+        src.start(now, Math.random() * 0.4, 0.09);
+      }
+      return;
+    }
+
+    if (biome === 'DUNGEON') {
+      // Distant subterranean stone wind breath
+      const osc = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(64 + Math.random() * 14, now);
+      osc.frequency.linearRampToValueAtTime(55, now + 1.4);
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(190, now);
+      g.gain.setValueAtTime(0.0005, now);
+      g.gain.linearRampToValueAtTime(0.032, now + 0.45);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + 1.5);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 1.55);
+      return;
+    }
+
+    // FOREST: Gentle sunlit woodland bird trill or soft leaf breeze
+    if (Math.random() < 0.62) {
+      const baseHz = 1850 + Math.random() * 750;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseHz, now);
+      osc.frequency.exponentialRampToValueAtTime(baseHz * 1.24, now + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(baseHz * 0.94, now + 0.19);
+      g.gain.setValueAtTime(0.0005, now);
+      g.gain.linearRampToValueAtTime(0.028, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + 0.22);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    } else if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'bandpass';
+      lp.frequency.setValueAtTime(480, now);
+      lp.Q.value = 1.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0005, now);
+      g.gain.linearRampToValueAtTime(0.022, now + 0.3);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + 0.75);
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(out);
+      src.start(now, 0, 0.78);
+    }
   }
 }
 

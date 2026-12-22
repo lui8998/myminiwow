@@ -140,7 +140,7 @@ describe('Sunspire Chronicles — Deterministic Headless Combat Engine', () => {
       }
     }
     expect(wiped).toBe(true);
-    expect(wipeReason).toContain('Skullshatter Roar');
+    expect(wipeReason).toMatch(/Skullshatter Roar|碎颅咆哮/);
 
     // Case B: WITH Shadowblade Kick Gambit -> Skullshatter Roar is interrupted and Kragg dies!
     const engineWithKick = setupBossFight(true);

@@ -1,584 +1,1352 @@
 {
-  "version": "4.0.0",
-  "generatedAt": "2026-12-19T15:27:28.202Z",
+  "version": "5.0.0-cc0-real",
+  "generatedAt": "2026-12-21T23:53:49.212Z",
   "models": [
     {
       "id": "hero_dawnbringer",
       "category": "hero",
       "url": "/assets/models/hero_dawnbringer.glb",
-      "source": "offline_synthesized",
-      "bytes": 2748,
-      "sha256": "f23d6e4e975f3fc9",
-      "sockets": [
-        "RightHand_Socket",
-        "LeftHand_Socket",
-        "Back_Socket",
-        "Head_Socket"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/mystery-monthly-series-4/10%20-%20April%202024%20-%20Paladin/characters/gltf/Paladin_with_Helmet.glb",
+      "bytes": 354808,
+      "sha256": "9059e382b8da8bb8"
     },
     {
       "id": "hero_vanguard",
       "category": "hero",
       "url": "/assets/models/hero_vanguard.glb",
-      "source": "offline_synthesized",
-      "bytes": 2748,
-      "sha256": "a1af1d5240c566c5",
-      "sockets": [
-        "RightHand_Socket",
-        "LeftHand_Socket",
-        "Back_Socket",
-        "Head_Socket"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/adventurers-2.0/Characters/gltf/Barbarian.glb",
+      "bytes": 386648,
+      "sha256": "d37824a1d6e8e8af"
     },
     {
       "id": "hero_cleric",
       "category": "hero",
       "url": "/assets/models/hero_cleric.glb",
-      "source": "offline_synthesized",
-      "bytes": 2740,
-      "sha256": "8963c56b18c684c9",
-      "sockets": [
-        "RightHand_Socket",
-        "LeftHand_Socket",
-        "Back_Socket",
-        "Head_Socket"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/mystery-monthly-series-6/3%20-%20September%202025%20-%20Cleric/characters/Cleric.glb",
+      "bytes": 484680,
+      "sha256": "b141444e8dd524f6"
     },
     {
       "id": "hero_arcanist",
       "category": "hero",
       "url": "/assets/models/hero_arcanist.glb",
-      "source": "offline_synthesized",
-      "bytes": 2748,
-      "sha256": "64676962bcb513da",
-      "sockets": [
-        "RightHand_Socket",
-        "LeftHand_Socket",
-        "Back_Socket",
-        "Head_Socket"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/adventurers-2.0/Characters/gltf/Mage.glb",
+      "bytes": 352472,
+      "sha256": "1f7d891bde50b879"
     },
     {
       "id": "hero_shadowblade",
       "category": "hero",
       "url": "/assets/models/hero_shadowblade.glb",
-      "source": "offline_synthesized",
-      "bytes": 2760,
-      "sha256": "7a5c6baa09e03a0c",
-      "sockets": [
-        "RightHand_Socket",
-        "LeftHand_Socket",
-        "Back_Socket",
-        "Head_Socket"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/adventurers-2.0/Characters/gltf/Rogue_Hooded.glb",
+      "bytes": 381432,
+      "sha256": "e8f3233c6db19050"
     },
     {
       "id": "hero_wildstalker",
       "category": "hero",
       "url": "/assets/models/hero_wildstalker.glb",
-      "source": "offline_synthesized",
-      "bytes": 2748,
-      "sha256": "f0e095685ebcc374",
-      "sockets": [
-        "RightHand_Socket",
-        "LeftHand_Socket",
-        "Back_Socket",
-        "Head_Socket"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/adventurers-2.0/Characters/gltf/Ranger.glb",
+      "bytes": 484712,
+      "sha256": "3a0b0166b9d61d58"
     },
     {
-      "id": "monster_gnoll_raider",
-      "category": "monster",
-      "url": "/assets/models/monster_gnoll_raider.glb",
-      "source": "offline_synthesized",
-      "bytes": 2780,
-      "sha256": "baba01ec0ffedf5c",
-      "sockets": [
-        "RightHand_Socket",
-        "LeftHand_Socket",
-        "Head_Socket"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "id": "hero_knight_npc",
+      "category": "hero",
+      "url": "/assets/models/hero_knight_npc.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/adventurers-2.0/Characters/gltf/Knight.glb",
+      "bytes": 341688,
+      "sha256": "e484370733824a07"
     },
     {
-      "id": "boss_obsidian_drake",
-      "category": "monster",
-      "url": "/assets/models/boss_obsidian_drake.glb",
-      "source": "offline_synthesized",
-      "bytes": 2764,
-      "sha256": "4480766a25c9fe91",
-      "sockets": [
-        "Head_Socket",
-        "Back_Socket"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "id": "anim_kaykit_general",
+      "category": "animation",
+      "url": "/assets/models/anim_kaykit_general.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/character-animations-1.1/Animations/gltf/Rig_Medium/Rig_Medium_General.glb",
+      "bytes": 828240,
+      "sha256": "5f725c0f745f3607"
     },
     {
-      "id": "weapon_dawnbreaker",
-      "category": "weapon",
-      "url": "/assets/models/weapon_dawnbreaker.glb",
-      "source": "offline_synthesized",
-      "bytes": 2756,
-      "sha256": "7b1e0ec2e7d82c00",
-      "sockets": [
-        "Blade_Tip",
-        "Enchant_Origin"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "id": "anim_kaykit_movement",
+      "category": "animation",
+      "url": "/assets/models/anim_kaykit_movement.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/character-animations-1.1/Animations/gltf/Rig_Medium/Rig_Medium_MovementBasic.glb",
+      "bytes": 689624,
+      "sha256": "11422afd50abf7e8"
     },
     {
-      "id": "weapon_aegis_shield",
-      "category": "weapon",
-      "url": "/assets/models/weapon_aegis_shield.glb",
-      "source": "offline_synthesized",
-      "bytes": 2760,
-      "sha256": "b3fb1e07ad8326f2",
-      "sockets": [
-        "Shield_Face"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "id": "anim_kaykit_melee",
+      "category": "animation",
+      "url": "/assets/models/anim_kaykit_melee.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/character-animations-1.1/Animations/gltf/Rig_Medium/Rig_Medium_CombatMelee.glb",
+      "bytes": 999416,
+      "sha256": "c55e6ec1c79e83ae"
     },
     {
-      "id": "mount_warhorse",
+      "id": "anim_kaykit_ranged",
+      "category": "animation",
+      "url": "/assets/models/anim_kaykit_ranged.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/character-animations-1.1/Animations/gltf/Rig_Medium/Rig_Medium_CombatRanged.glb",
+      "bytes": 1014852,
+      "sha256": "7fef1fc0e7b0feaf"
+    },
+    {
+      "id": "enemy_skeleton_warrior",
+      "category": "enemy",
+      "url": "/assets/models/enemy_skeleton_warrior.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/skeletons-1.1/characters/gltf/Skeleton_Warrior.glb",
+      "bytes": 371728,
+      "sha256": "c6a9a2b90423651b"
+    },
+    {
+      "id": "enemy_skeleton_mage",
+      "category": "enemy",
+      "url": "/assets/models/enemy_skeleton_mage.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/skeletons-1.1/characters/gltf/Skeleton_Mage.glb",
+      "bytes": 269920,
+      "sha256": "ed4f715cdab0d6f1"
+    },
+    {
+      "id": "enemy_skeleton_rogue",
+      "category": "enemy",
+      "url": "/assets/models/enemy_skeleton_rogue.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/skeletons-1.1/characters/gltf/Skeleton_Rogue.glb",
+      "bytes": 335420,
+      "sha256": "846d1a30461ac542"
+    },
+    {
+      "id": "enemy_skeleton_minion",
+      "category": "enemy",
+      "url": "/assets/models/enemy_skeleton_minion.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/skeletons-1.1/characters/gltf/Skeleton_Minion.glb",
+      "bytes": 322764,
+      "sha256": "1976f68b5b47710d"
+    },
+    {
+      "id": "enemy_necromancer",
+      "category": "enemy",
+      "url": "/assets/models/enemy_necromancer.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/skeletons-1.1/characters/gltf/Necromancer.glb",
+      "bytes": 409184,
+      "sha256": "625bab7ea54ab1ae"
+    },
+    {
+      "id": "enemy_skeleton_golem",
+      "category": "enemy",
+      "url": "/assets/models/enemy_skeleton_golem.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/skeletons-1.1/characters/gltf/Skeleton_Golem.glb",
+      "bytes": 397816,
+      "sha256": "5012c8a8c3483c12"
+    },
+    {
+      "id": "enemy_orc_raider",
+      "category": "enemy",
+      "url": "/assets/models/enemy_orc_raider.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/mystery-monthly-series-4/1%20-%20July%202023%20-%20Orc%20Raider/character/OrcRaider.glb",
+      "bytes": 339036,
+      "sha256": "be86374970e9f89f"
+    },
+    {
+      "id": "enemy_orc_brute",
+      "category": "enemy",
+      "url": "/assets/models/enemy_orc_brute.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/mystery-monthly-series-6/2%20-%20August%202025%20-%20Orc%20Brute/characters/OrcBrute.glb",
+      "bytes": 754444,
+      "sha256": "ee4aecd0c60d72ab"
+    },
+    {
+      "id": "enemy_werewolf",
+      "category": "enemy",
+      "url": "/assets/models/enemy_werewolf.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/mystery-monthly-series-4/4%20-%20October%202023%20-%20Werewolf/characters/gltf/Werewolf_Wolf.glb",
+      "bytes": 230060,
+      "sha256": "71f92d89576403b1"
+    },
+    {
+      "id": "enemy_black_knight",
+      "category": "enemy",
+      "url": "/assets/models/enemy_black_knight.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/mystery-monthly-series-5/3%20-%20September%202024%20-%20Black%20Knight/characters/BlackKnight.glb",
+      "bytes": 494772,
+      "sha256": "91cfdbfc7d9b8f54"
+    },
+    {
+      "id": "enemy_frost_golem",
+      "category": "enemy",
+      "url": "/assets/models/enemy_frost_golem.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/mystery-monthly-series-5/7%20-%20January%202025%20-%20FrostGolem/characters/FrostGolem.glb",
+      "bytes": 929548,
+      "sha256": "4fe720a98d9a8f04"
+    },
+    {
+      "id": "enemy_witch",
+      "category": "enemy",
+      "url": "/assets/models/enemy_witch.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/GeorgeQLe/assets-kaykit-3d-characters@main/assets/kaykit/mystery-monthly-series-5/5%20-%20November%202024%20-%20Witch/characters/Witch.glb",
+      "bytes": 320316,
+      "sha256": "25a0435e34f76d9d"
+    },
+    {
+      "id": "mount_horse_brown",
       "category": "mount",
-      "url": "/assets/models/mount_warhorse.glb",
-      "source": "offline_synthesized",
-      "bytes": 2740,
-      "sha256": "8a5aaca510f72560",
-      "sockets": [
-        "Saddle_Socket"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "url": "/assets/models/mount_horse_brown.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/animals_pack/Horse.glb",
+      "bytes": 682356,
+      "sha256": "fbddb2c97179eca8"
     },
     {
-      "id": "tile_dungeon_stone",
-      "category": "tile",
-      "url": "/assets/models/tile_dungeon_stone.glb",
-      "source": "offline_synthesized",
-      "bytes": 2756,
-      "sha256": "1b146905af22b080",
-      "sockets": [
-        "Torch_Socket"
-      ],
-      "animations": [
-        "Idle"
-      ]
+      "id": "mount_horse_white",
+      "category": "mount",
+      "url": "/assets/models/mount_horse_white.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/animals_pack/Horse_White.glb",
+      "bytes": 682260,
+      "sha256": "ce78f3ba853db89d"
+    },
+    {
+      "id": "mount_stag",
+      "category": "mount",
+      "url": "/assets/models/mount_stag.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/animals_pack/Stag.glb",
+      "bytes": 685176,
+      "sha256": "34818768f3e9298c"
+    },
+    {
+      "id": "mount_bull",
+      "category": "mount",
+      "url": "/assets/models/mount_bull.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/animals_pack/Bull.glb",
+      "bytes": 647140,
+      "sha256": "92cb51be2846adb2"
+    },
+    {
+      "id": "pet_wolf",
+      "category": "pet",
+      "url": "/assets/models/pet_wolf.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/animals_pack/Wolf.glb",
+      "bytes": 608660,
+      "sha256": "8382f3d3b97e2338"
+    },
+    {
+      "id": "pet_fox",
+      "category": "pet",
+      "url": "/assets/models/pet_fox.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/animals_pack/Fox.glb",
+      "bytes": 590112,
+      "sha256": "1785e9ce83610727"
+    },
+    {
+      "id": "pet_eagle",
+      "category": "pet",
+      "url": "/assets/models/pet_eagle.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/oosawak/cc0-monsters@main/files/converted/animated-animales-low-poly/eagle.glb",
+      "bytes": 200740,
+      "sha256": "ecc20909a1ebb280"
+    },
+    {
+      "id": "pet_boar",
+      "category": "pet",
+      "url": "/assets/models/pet_boar.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/oosawak/cc0-monsters@main/files/converted/low-poly-3d-pig/pig.glb",
+      "bytes": 47316,
+      "sha256": "98ddf1dd4aa18547"
+    },
+    {
+      "id": "enemy_bear",
+      "category": "enemy",
+      "url": "/assets/models/enemy_bear.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/oosawak/cc0-monsters@main/files/converted/white-bear-low-poly/bear.glb",
+      "bytes": 49476,
+      "sha256": "3dd60dad3c9586db"
+    },
+    {
+      "id": "enemy_spider",
+      "category": "enemy",
+      "url": "/assets/models/enemy_spider.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/easy_enemies_pack/Spider.glb",
+      "bytes": 449008,
+      "sha256": "d759e35f6cf5adc7"
+    },
+    {
+      "id": "boss_dragon",
+      "category": "boss",
+      "url": "/assets/models/boss_dragon.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/johnisking/free-3d-game-animations@main/creatures/dragon_all_motions.glb",
+      "bytes": 1336956,
+      "sha256": "11cce0c6d0210b7d"
+    },
+    {
+      "id": "weapon_sword",
+      "category": "weapon",
+      "url": "/assets/models/weapon_sword.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_weapons_pack/Sword_Golden.glb",
+      "bytes": 58220,
+      "sha256": "5d49392aa725967e"
+    },
+    {
+      "id": "weapon_greatsword",
+      "category": "weapon",
+      "url": "/assets/models/weapon_greatsword.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_weapons_pack/Claymore.glb",
+      "bytes": 54980,
+      "sha256": "a3ea019a6ac39dfd"
+    },
+    {
+      "id": "weapon_hammer",
+      "category": "weapon",
+      "url": "/assets/models/weapon_hammer.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_weapons_pack/Hammer_Double.glb",
+      "bytes": 105748,
+      "sha256": "5ebe511952f2f780"
+    },
+    {
+      "id": "weapon_axe",
+      "category": "weapon",
+      "url": "/assets/models/weapon_axe.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_weapons_pack/Axe_Double.glb",
+      "bytes": 101596,
+      "sha256": "932421cd009c116b"
+    },
+    {
+      "id": "weapon_shield",
+      "category": "weapon",
+      "url": "/assets/models/weapon_shield.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_weapons_pack/Shield_Celtic_Golden.glb",
+      "bytes": 47584,
+      "sha256": "189ae922fd481230"
+    },
+    {
+      "id": "weapon_bow",
+      "category": "weapon",
+      "url": "/assets/models/weapon_bow.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_weapons_pack/Bow_Golden.glb",
+      "bytes": 45448,
+      "sha256": "e20a1ffe6ee31e69"
+    },
+    {
+      "id": "weapon_dagger",
+      "category": "weapon",
+      "url": "/assets/models/weapon_dagger.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_weapons_pack/Dagger.glb",
+      "bytes": 43740,
+      "sha256": "7b9a26d5c5b1f267"
+    },
+    {
+      "id": "prop_chest_gold",
+      "category": "prop",
+      "url": "/assets/models/prop_chest_gold.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0@main/addons/kaykit_dungeon_remastered/Assets/gltf/chest_gold.glb",
+      "bytes": 140140,
+      "sha256": "04708d5f88ed59d3"
+    },
+    {
+      "id": "prop_wall_stone",
+      "category": "prop",
+      "url": "/assets/models/prop_wall_stone.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0@main/addons/kaykit_dungeon_remastered/Assets/gltf/wall.gltf.glb",
+      "bytes": 53132,
+      "sha256": "f2f343a7bdf2d459"
+    },
+    {
+      "id": "prop_wall_arched",
+      "category": "prop",
+      "url": "/assets/models/prop_wall_arched.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0@main/addons/kaykit_dungeon_remastered/Assets/gltf/wall_arched.gltf.glb",
+      "bytes": 69124,
+      "sha256": "916a7d81b8d6ebdd"
+    },
+    {
+      "id": "prop_wall_gated",
+      "category": "prop",
+      "url": "/assets/models/prop_wall_gated.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0@main/addons/kaykit_dungeon_remastered/Assets/gltf/wall_gated.gltf.glb",
+      "bytes": 46364,
+      "sha256": "68e766c2b4eb05c4"
+    },
+    {
+      "id": "prop_torch_lit",
+      "category": "prop",
+      "url": "/assets/models/prop_torch_lit.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0@main/addons/kaykit_dungeon_remastered/Assets/gltf/torch_lit.gltf.glb",
+      "bytes": 31244,
+      "sha256": "45fcfeb3b1297220"
+    },
+    {
+      "id": "prop_pillar_dungeon",
+      "category": "prop",
+      "url": "/assets/models/prop_pillar_dungeon.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0@main/addons/kaykit_dungeon_remastered/Assets/gltf/pillar_decorated.gltf.glb",
+      "bytes": 62460,
+      "sha256": "eecf7d454a1b6767"
+    },
+    {
+      "id": "prop_banner_blue",
+      "category": "prop",
+      "url": "/assets/models/prop_banner_blue.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0@main/addons/kaykit_dungeon_remastered/Assets/gltf/banner_blue.gltf.glb",
+      "bytes": 24216,
+      "sha256": "219995a647a17a50"
+    },
+    {
+      "id": "prop_banner_red",
+      "category": "prop",
+      "url": "/assets/models/prop_banner_red.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0@main/addons/kaykit_dungeon_remastered/Assets/gltf/banner_red.gltf.glb",
+      "bytes": 24216,
+      "sha256": "c69c6eaffc834d6d"
+    },
+    {
+      "id": "prop_inn",
+      "category": "prop",
+      "url": "/assets/models/prop_inn.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_village_pack/Inn.glb",
+      "bytes": 468600,
+      "sha256": "106ac5aef624710d"
+    },
+    {
+      "id": "prop_blacksmith",
+      "category": "prop",
+      "url": "/assets/models/prop_blacksmith.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_village_pack/Blacksmith.glb",
+      "bytes": 670832,
+      "sha256": "264fc6abe5be8c09"
+    },
+    {
+      "id": "prop_windmill",
+      "category": "prop",
+      "url": "/assets/models/prop_windmill.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_village_pack/Mill.glb",
+      "bytes": 575508,
+      "sha256": "bf61fae3dc7c5442"
+    },
+    {
+      "id": "prop_house",
+      "category": "prop",
+      "url": "/assets/models/prop_house.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_village_pack/House_1.glb",
+      "bytes": 410268,
+      "sha256": "74d4c91022414875"
+    },
+    {
+      "id": "prop_bonfire",
+      "category": "prop",
+      "url": "/assets/models/prop_bonfire.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/medieval_village_pack/Bonfire_Lit.glb",
+      "bytes": 50168,
+      "sha256": "a60ceefb5f778409"
+    },
+    {
+      "id": "prop_tree_oak",
+      "category": "prop",
+      "url": "/assets/models/prop_tree_oak.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/trebeljahr/quaternius-showcase@main/public/glb/nature_pack/CommonTree_1.glb",
+      "bytes": 158708,
+      "sha256": "61c05d351070fb5f"
+    },
+    {
+      "id": "prop_tree_pine_a",
+      "category": "prop",
+      "url": "/assets/models/prop_tree_pine_a.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/ichthys2k/brett-und-blatt-kenney@main/kits/nature-kit/tree_pineDefaultA.glb",
+      "bytes": 17220,
+      "sha256": "60d8f352fa3659ed"
+    },
+    {
+      "id": "prop_tree_pine_b",
+      "category": "prop",
+      "url": "/assets/models/prop_tree_pine_b.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/ichthys2k/brett-und-blatt-kenney@main/kits/nature-kit/tree_pineRoundA.glb",
+      "bytes": 14488,
+      "sha256": "7dc9711f31585eaf"
+    },
+    {
+      "id": "prop_bridge_wood",
+      "category": "prop",
+      "url": "/assets/models/prop_bridge_wood.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/ichthys2k/brett-und-blatt-kenney@main/kits/nature-kit/bridge_wood.glb",
+      "bytes": 15692,
+      "sha256": "3da4c208b0f72b7f"
+    },
+    {
+      "id": "prop_tent",
+      "category": "prop",
+      "url": "/assets/models/prop_tent.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/ichthys2k/brett-und-blatt-kenney@main/kits/nature-kit/tent_detailedOpen.glb",
+      "bytes": 15324,
+      "sha256": "d54d9665d07e0ff9"
+    },
+    {
+      "id": "siege_ram",
+      "category": "siege",
+      "url": "/assets/models/siege_ram.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/ichthys2k/brett-und-blatt-kenney@main/kits/castle-kit/siege-ram.glb",
+      "bytes": 103620,
+      "sha256": "6473c77747b1d0a2"
+    },
+    {
+      "id": "siege_cannon",
+      "category": "siege",
+      "url": "/assets/models/siege_cannon.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/ichthys2k/brett-und-blatt-kenney@main/kits/pirate-kit/cannon.glb",
+      "bytes": 24024,
+      "sha256": "b2ea71475fa52de3"
+    },
+    {
+      "id": "siege_wheel",
+      "category": "siege",
+      "url": "/assets/models/siege_wheel.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/ichthys2k/brett-und-blatt-kenney@main/kits/fantasy-town-kit/wheel.glb",
+      "bytes": 17184,
+      "sha256": "c049e479d0fa31d7"
+    },
+    {
+      "id": "siege_flag",
+      "category": "siege",
+      "url": "/assets/models/siege_flag.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/ichthys2k/brett-und-blatt-kenney@main/kits/castle-kit/flag-banner-long.glb",
+      "bytes": 6660,
+      "sha256": "e6a4433f5770b9fc"
+    },
+    {
+      "id": "siege_ballista",
+      "category": "siege",
+      "url": "/assets/models/siege_ballista.glb",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/ichthys2k/brett-und-blatt-kenney@main/kits/castle-kit/siege-ballista.glb",
+      "bytes": 64608,
+      "sha256": "8b2317b6820dd978"
     }
   ],
   "icons": [
     {
       "id": "class_dawnbringer",
       "url": "/assets/icons/svg/class_dawnbringer.svg",
-      "source": "offline_synthesized",
-      "bytes": 425,
-      "sha256": "7af68bcfc115609c"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/winged-shield.svg",
+      "bytes": 1125,
+      "sha256": "2717a9ba1bab1a3e"
     },
     {
       "id": "class_vanguard",
       "url": "/assets/icons/svg/class_vanguard.svg",
-      "source": "offline_synthesized",
-      "bytes": 404,
-      "sha256": "8b7646a321066379"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/crossed-swords.svg",
+      "bytes": 1227,
+      "sha256": "c7713a6417f5842d"
     },
     {
       "id": "class_cleric",
       "url": "/assets/icons/svg/class_cleric.svg",
-      "source": "offline_synthesized",
-      "bytes": 387,
-      "sha256": "02d365110885f55a"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/sun-radiations.svg",
+      "bytes": 903,
+      "sha256": "092e7d94bdb48de6"
     },
     {
       "id": "class_arcanist",
       "url": "/assets/icons/svg/class_arcanist.svg",
-      "source": "offline_synthesized",
-      "bytes": 355,
-      "sha256": "2f8a7b5674e51c2d"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/crystal-wand.svg",
+      "bytes": 1015,
+      "sha256": "f79b10a9bd8791c8"
     },
     {
       "id": "class_shadowblade",
       "url": "/assets/icons/svg/class_shadowblade.svg",
-      "source": "offline_synthesized",
-      "bytes": 467,
-      "sha256": "e370b107179f9a14"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/daggers.svg",
+      "bytes": 3061,
+      "sha256": "06bb0e091b3f2346"
     },
     {
       "id": "class_wildstalker",
       "url": "/assets/icons/svg/class_wildstalker.svg",
-      "source": "offline_synthesized",
-      "bytes": 444,
-      "sha256": "41c4afea3d94a457"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/bow-arrow.svg",
+      "bytes": 846,
+      "sha256": "660bd72c3c324902"
     },
     {
       "id": "skill_crusader_strike",
       "url": "/assets/icons/svg/skill_crusader_strike.svg",
-      "source": "offline_synthesized",
-      "bytes": 341,
-      "sha256": "a5e69bc7b1fcb946"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/broadsword.svg",
+      "bytes": 1287,
+      "sha256": "ef5c77990595dad5"
+    },
+    {
+      "id": "skill_judgement",
+      "url": "/assets/icons/svg/skill_judgement.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/hammer-drop.svg",
+      "bytes": 928,
+      "sha256": "4ae413522c53e4c1"
     },
     {
       "id": "skill_consecration",
       "url": "/assets/icons/svg/skill_consecration.svg",
-      "source": "offline_synthesized",
-      "bytes": 335,
-      "sha256": "d7f75a5d7dbb8357"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/fire-ring.svg",
+      "bytes": 1510,
+      "sha256": "53803e7fb0c73ba5"
+    },
+    {
+      "id": "skill_hand_of_reckoning",
+      "url": "/assets/icons/svg/skill_hand_of_reckoning.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/gauntlet.svg",
+      "bytes": 3358,
+      "sha256": "5ff86d0c9591473d"
+    },
+    {
+      "id": "skill_rebuke",
+      "url": "/assets/icons/svg/skill_rebuke.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/shatter.svg",
+      "bytes": 1147,
+      "sha256": "b68c17ccf1009a3e"
     },
     {
       "id": "skill_divine_aegis",
       "url": "/assets/icons/svg/skill_divine_aegis.svg",
-      "source": "offline_synthesized",
-      "bytes": 450,
-      "sha256": "c7e1480750474a58"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/winged-shield.svg",
+      "bytes": 1125,
+      "sha256": "2717a9ba1bab1a3e"
+    },
+    {
+      "id": "skill_flash_of_light",
+      "url": "/assets/icons/svg/skill_flash_of_light.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/holy-grail.svg",
+      "bytes": 1819,
+      "sha256": "e4b789aa7c604cf3"
+    },
+    {
+      "id": "skill_avenging_wrath",
+      "url": "/assets/icons/svg/skill_avenging_wrath.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/angel-wings.svg",
+      "bytes": 2235,
+      "sha256": "d14f49328a8c37f4"
+    },
+    {
+      "id": "skill_lay_on_hands",
+      "url": "/assets/icons/svg/skill_lay_on_hands.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/sunbeams.svg",
+      "bytes": 1833,
+      "sha256": "0b2c2638dde9250c"
     },
     {
       "id": "skill_shield_slam",
       "url": "/assets/icons/svg/skill_shield_slam.svg",
-      "source": "offline_synthesized",
-      "bytes": 403,
-      "sha256": "a523ac706489b3f0"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/shield-bash.svg",
+      "bytes": 1837,
+      "sha256": "f57aabed9b325426"
     },
     {
       "id": "skill_whirlwind",
       "url": "/assets/icons/svg/skill_whirlwind.svg",
-      "source": "offline_synthesized",
-      "bytes": 497,
-      "sha256": "270726a43540027a"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/whirlwind.svg",
+      "bytes": 2212,
+      "sha256": "52028e48f4758422"
     },
     {
       "id": "skill_rallying_cry",
       "url": "/assets/icons/svg/skill_rallying_cry.svg",
-      "source": "offline_synthesized",
-      "bytes": 382,
-      "sha256": "ca9187d67e43e2fc"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/hunting-horn.svg",
+      "bytes": 1176,
+      "sha256": "05e90664c91dbd83"
+    },
+    {
+      "id": "skill_mortal_strike",
+      "url": "/assets/icons/svg/skill_mortal_strike.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/battle-axe.svg",
+      "bytes": 1252,
+      "sha256": "941cead63ff7b29f"
+    },
+    {
+      "id": "skill_shield_wall",
+      "url": "/assets/icons/svg/skill_shield_wall.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/bordered-shield.svg",
+      "bytes": 1585,
+      "sha256": "b50b9c13f5f71d2b"
+    },
+    {
+      "id": "skill_execute",
+      "url": "/assets/icons/svg/skill_execute.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/guillotine.svg",
+      "bytes": 522,
+      "sha256": "4afc4c01822ea552"
+    },
+    {
+      "id": "skill_heroic_leap",
+      "url": "/assets/icons/svg/skill_heroic_leap.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/axe-swing.svg",
+      "bytes": 1237,
+      "sha256": "c03a3c5edca3cdc2"
     },
     {
       "id": "skill_flash_heal",
       "url": "/assets/icons/svg/skill_flash_heal.svg",
-      "source": "offline_synthesized",
-      "bytes": 332,
-      "sha256": "d0e050a4dc0fa934"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/healing.svg",
+      "bytes": 972,
+      "sha256": "048f6d215b07f0f4"
     },
     {
       "id": "skill_penance",
       "url": "/assets/icons/svg/skill_penance.svg",
-      "source": "offline_synthesized",
-      "bytes": 307,
-      "sha256": "845d7f38ae932c68"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/holy-symbol.svg",
+      "bytes": 857,
+      "sha256": "7a677d807f9d692f"
     },
     {
       "id": "skill_void_meta",
       "url": "/assets/icons/svg/skill_void_meta.svg",
-      "source": "offline_synthesized",
-      "bytes": 325,
-      "sha256": "d8e88ae72567a9c0"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/sbed/evil-wings.svg",
+      "bytes": 2774,
+      "sha256": "81000504d58c55cc"
+    },
+    {
+      "id": "skill_renew",
+      "url": "/assets/icons/svg/skill_renew.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/sbed/health-normal.svg",
+      "bytes": 290,
+      "sha256": "1a6c112c290ea1e8"
+    },
+    {
+      "id": "skill_power_word_shield",
+      "url": "/assets/icons/svg/skill_power_word_shield.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/magic-shield.svg",
+      "bytes": 1240,
+      "sha256": "da97460c889ae75c"
+    },
+    {
+      "id": "skill_prayer_of_healing",
+      "url": "/assets/icons/svg/skill_prayer_of_healing.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/prayer-beads.svg",
+      "bytes": 5150,
+      "sha256": "2aa84e207edbe34b"
+    },
+    {
+      "id": "skill_smite",
+      "url": "/assets/icons/svg/skill_smite.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/sun-spear.svg",
+      "bytes": 1827,
+      "sha256": "8751b8eb9fe1d3df"
+    },
+    {
+      "id": "skill_shadow_word_pain",
+      "url": "/assets/icons/svg/skill_shadow_word_pain.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/sbed/death-skull.svg",
+      "bytes": 693,
+      "sha256": "0ce21cdfeb8091e7"
     },
     {
       "id": "skill_frostbolt",
       "url": "/assets/icons/svg/skill_frostbolt.svg",
-      "source": "offline_synthesized",
-      "bytes": 316,
-      "sha256": "ab92f683ee53e3ea"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/ice-bolt.svg",
+      "bytes": 2372,
+      "sha256": "52c086ce4e169540"
     },
     {
       "id": "skill_pyroblast",
       "url": "/assets/icons/svg/skill_pyroblast.svg",
-      "source": "offline_synthesized",
-      "bytes": 378,
-      "sha256": "8e7aa76e87daef7f"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/fireball.svg",
+      "bytes": 4537,
+      "sha256": "03960317d41d6226"
+    },
+    {
+      "id": "skill_blizzard",
+      "url": "/assets/icons/svg/skill_blizzard.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/snowing.svg",
+      "bytes": 1781,
+      "sha256": "0843729756f6e271"
+    },
+    {
+      "id": "skill_frost_nova",
+      "url": "/assets/icons/svg/skill_frost_nova.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/snowflake-2.svg",
+      "bytes": 1553,
+      "sha256": "aea05cd5581aba99"
+    },
+    {
+      "id": "skill_arcane_missiles",
+      "url": "/assets/icons/svg/skill_arcane_missiles.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/magic-swirl.svg",
+      "bytes": 1246,
+      "sha256": "ee5c481f725e948c"
     },
     {
       "id": "skill_chrono_heal",
       "url": "/assets/icons/svg/skill_chrono_heal.svg",
-      "source": "offline_synthesized",
-      "bytes": 417,
-      "sha256": "e189c2821ca23e4d"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/hourglass.svg",
+      "bytes": 612,
+      "sha256": "775ad3ed96331d42"
+    },
+    {
+      "id": "skill_polymorph",
+      "url": "/assets/icons/svg/skill_polymorph.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/vortex.svg",
+      "bytes": 1972,
+      "sha256": "01d1aaa8151e314c"
+    },
+    {
+      "id": "skill_meteor",
+      "url": "/assets/icons/svg/skill_meteor.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/burning-meteor.svg",
+      "bytes": 1044,
+      "sha256": "51e2d61b11c67a8e"
+    },
+    {
+      "id": "skill_ice_barrier",
+      "url": "/assets/icons/svg/skill_ice_barrier.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/icicles-aura.svg",
+      "bytes": 2304,
+      "sha256": "8707cb0871f40dd0"
     },
     {
       "id": "skill_sinister_strike",
       "url": "/assets/icons/svg/skill_sinister_strike.svg",
-      "source": "offline_synthesized",
-      "bytes": 294,
-      "sha256": "6ec76105d84ed0a8"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/backstab.svg",
+      "bytes": 981,
+      "sha256": "895ea4a89da87ba1"
     },
     {
       "id": "skill_shadowstep",
       "url": "/assets/icons/svg/skill_shadowstep.svg",
-      "source": "offline_synthesized",
-      "bytes": 414,
-      "sha256": "33498fd349c54d38"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/cloak-dagger.svg",
+      "bytes": 1575,
+      "sha256": "a9d0a8ea2b08b239"
     },
     {
       "id": "skill_blade_dance",
       "url": "/assets/icons/svg/skill_blade_dance.svg",
-      "source": "offline_synthesized",
-      "bytes": 337,
-      "sha256": "0e8720da50e89084"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/spinning-blades.svg",
+      "bytes": 2146,
+      "sha256": "4463ecdc5ade0d1e"
+    },
+    {
+      "id": "skill_eviscerate",
+      "url": "/assets/icons/svg/skill_eviscerate.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/crossed-sabres.svg",
+      "bytes": 1596,
+      "sha256": "cb1430d08fdf14be"
+    },
+    {
+      "id": "skill_envenom",
+      "url": "/assets/icons/svg/skill_envenom.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/poison-bottle.svg",
+      "bytes": 2461,
+      "sha256": "8b90a3ae3deea7a6"
+    },
+    {
+      "id": "skill_vanish",
+      "url": "/assets/icons/svg/skill_vanish.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/spectre.svg",
+      "bytes": 1802,
+      "sha256": "bbb1470975e8f9f5"
+    },
+    {
+      "id": "skill_kick",
+      "url": "/assets/icons/svg/skill_kick.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/fist.svg",
+      "bytes": 2032,
+      "sha256": "6d1ec3e7df572608"
     },
     {
       "id": "skill_aimed_shot",
       "url": "/assets/icons/svg/skill_aimed_shot.svg",
-      "source": "offline_synthesized",
-      "bytes": 333,
-      "sha256": "7c07aff4e97ded1c"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/badges/crosshair.svg",
+      "bytes": 557,
+      "sha256": "a0530329c6e950a4"
     },
     {
       "id": "skill_volley",
       "url": "/assets/icons/svg/skill_volley.svg",
-      "source": "offline_synthesized",
-      "bytes": 386,
-      "sha256": "389adf2fdc245b30"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/arrow-flights.svg",
+      "bytes": 1119,
+      "sha256": "7d75ab84c903fadf"
+    },
+    {
+      "id": "skill_multi_shot",
+      "url": "/assets/icons/svg/skill_multi_shot.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/arrow-cluster.svg",
+      "bytes": 1491,
+      "sha256": "c8f9c50b9fd04df4"
     },
     {
       "id": "skill_alpha_bear",
       "url": "/assets/icons/svg/skill_alpha_bear.svg",
-      "source": "offline_synthesized",
-      "bytes": 402,
-      "sha256": "3c0b0f9628db9deb"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/bear-head.svg",
+      "bytes": 2614,
+      "sha256": "fc67a50a386541e5"
+    },
+    {
+      "id": "skill_serpent_sting",
+      "url": "/assets/icons/svg/skill_serpent_sting.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/cobra.svg",
+      "bytes": 2629,
+      "sha256": "870f37c3158d4423"
+    },
+    {
+      "id": "skill_frost_trap",
+      "url": "/assets/icons/svg/skill_frost_trap.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/wolf-trap.svg",
+      "bytes": 2790,
+      "sha256": "3e9e119ea9cfb76a"
+    },
+    {
+      "id": "skill_bestial_wrath",
+      "url": "/assets/icons/svg/skill_bestial_wrath.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/wolf-howl.svg",
+      "bytes": 830,
+      "sha256": "466e01e7129953a4"
     },
     {
       "id": "gear_thunderblade",
       "url": "/assets/icons/svg/gear_thunderblade.svg",
-      "source": "offline_synthesized",
-      "bytes": 389,
-      "sha256": "eb9f7be205920766"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/lightning-saber.svg",
+      "bytes": 2144,
+      "sha256": "432eb5f451e1f2e0"
     },
     {
       "id": "gear_dawnbreaker_rw",
       "url": "/assets/icons/svg/gear_dawnbreaker_rw.svg",
-      "source": "offline_synthesized",
-      "bytes": 347,
-      "sha256": "3bb927f758df2f2b"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/rune-sword.svg",
+      "bytes": 1117,
+      "sha256": "a714c5c030f08430"
     },
     {
       "id": "gear_warhammer",
       "url": "/assets/icons/svg/gear_warhammer.svg",
-      "source": "offline_synthesized",
-      "bytes": 334,
-      "sha256": "be9086d927958c6e"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/warhammer.svg",
+      "bytes": 664,
+      "sha256": "8ff08ad5eca9b392"
     },
     {
       "id": "gear_tower_shield",
       "url": "/assets/icons/svg/gear_tower_shield.svg",
-      "source": "offline_synthesized",
-      "bytes": 403,
-      "sha256": "d981c922a401a68c"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/shield-reflect.svg",
+      "bytes": 836,
+      "sha256": "e430cbb1505d3150"
     },
     {
       "id": "gear_archmage_staff",
       "url": "/assets/icons/svg/gear_archmage_staff.svg",
-      "source": "offline_synthesized",
-      "bytes": 360,
-      "sha256": "b0fe62b48370a562"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/wizard-staff.svg",
+      "bytes": 2250,
+      "sha256": "ee5d7ddf3eec31f4"
     },
     {
       "id": "gear_shadow_dagger",
       "url": "/assets/icons/svg/gear_shadow_dagger.svg",
-      "source": "offline_synthesized",
-      "bytes": 468,
-      "sha256": "77d52c056b4b156a"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/stiletto.svg",
+      "bytes": 649,
+      "sha256": "d67ece233db82358"
     },
     {
       "id": "gear_windrunner_bow",
       "url": "/assets/icons/svg/gear_windrunner_bow.svg",
-      "source": "offline_synthesized",
-      "bytes": 446,
-      "sha256": "289770dfa1502e46"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/pocket-bow.svg",
+      "bytes": 1090,
+      "sha256": "b2851201bf8e09f6"
     },
     {
       "id": "gear_tier_helm",
       "url": "/assets/icons/svg/gear_tier_helm.svg",
-      "source": "offline_synthesized",
-      "bytes": 408,
-      "sha256": "9543ef1f1db9620a"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/visored-helm.svg",
+      "bytes": 1310,
+      "sha256": "60e19f78a6b560aa"
+    },
+    {
+      "id": "gear_shoulders",
+      "url": "/assets/icons/svg/gear_shoulders.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/skoll/pauldrons.svg",
+      "bytes": 1819,
+      "sha256": "70164ca273ebd996"
+    },
+    {
+      "id": "gear_cloak",
+      "url": "/assets/icons/svg/gear_cloak.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lucasms/cloak.svg",
+      "bytes": 1207,
+      "sha256": "0e40d4d6467b2bb1"
     },
     {
       "id": "gear_tier_chest",
       "url": "/assets/icons/svg/gear_tier_chest.svg",
-      "source": "offline_synthesized",
-      "bytes": 330,
-      "sha256": "d2037e99c48a4db5"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/breastplate.svg",
+      "bytes": 2676,
+      "sha256": "fe446ad161f07861"
     },
     {
       "id": "gear_tier_hands",
       "url": "/assets/icons/svg/gear_tier_hands.svg",
-      "source": "offline_synthesized",
-      "bytes": 401,
-      "sha256": "84c38d5374e75e6c"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/gauntlet.svg",
+      "bytes": 3358,
+      "sha256": "5ff86d0c9591473d"
+    },
+    {
+      "id": "gear_waist",
+      "url": "/assets/icons/svg/gear_waist.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lucasms/belt.svg",
+      "bytes": 563,
+      "sha256": "37a1df25041de7b0"
+    },
+    {
+      "id": "gear_legs",
+      "url": "/assets/icons/svg/gear_legs.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/greaves.svg",
+      "bytes": 2696,
+      "sha256": "edd184045eca1600"
+    },
+    {
+      "id": "gear_feet",
+      "url": "/assets/icons/svg/gear_feet.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/boots.svg",
+      "bytes": 2315,
+      "sha256": "f08594af4f20dc8c"
+    },
+    {
+      "id": "gear_ring",
+      "url": "/assets/icons/svg/gear_ring.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/diamond-ring.svg",
+      "bytes": 754,
+      "sha256": "ac5a10b059e69977"
     },
     {
       "id": "gear_trinket_eye",
       "url": "/assets/icons/svg/gear_trinket_eye.svg",
-      "source": "offline_synthesized",
-      "bytes": 461,
-      "sha256": "d28b016292b295b5"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/gems.svg",
+      "bytes": 1568,
+      "sha256": "fb62d7db7029ed39"
     },
     {
       "id": "gear_mount_drake",
       "url": "/assets/icons/svg/gear_mount_drake.svg",
-      "source": "offline_synthesized",
-      "bytes": 335,
-      "sha256": "eca8490e05f94072"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/faithtoken/dragon-head.svg",
+      "bytes": 2272,
+      "sha256": "a69308353604d934"
+    },
+    {
+      "id": "util_health_potion",
+      "url": "/assets/icons/svg/util_health_potion.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/health-potion.svg",
+      "bytes": 1061,
+      "sha256": "f85259c1c23311dd"
+    },
+    {
+      "id": "util_mana_potion",
+      "url": "/assets/icons/svg/util_mana_potion.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/round-bottom-flask.svg",
+      "bytes": 1641,
+      "sha256": "1fb131d7f714964c"
+    },
+    {
+      "id": "util_heroism",
+      "url": "/assets/icons/svg/util_heroism.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/bugle-call.svg",
+      "bytes": 1013,
+      "sha256": "62835ec611ac5f31"
+    },
+    {
+      "id": "util_mount",
+      "url": "/assets/icons/svg/util_mount.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/delapouite/horse-head.svg",
+      "bytes": 2308,
+      "sha256": "bdd9909cb6bdfc63"
+    },
+    {
+      "id": "util_warrig",
+      "url": "/assets/icons/svg/util_warrig.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/cannon.svg",
+      "bytes": 1002,
+      "sha256": "7cce2b37b4ea3b47"
+    },
+    {
+      "id": "util_anvil",
+      "url": "/assets/icons/svg/util_anvil.svg",
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/badges/anvil.svg",
+      "bytes": 488,
+      "sha256": "6b60d14ebe05906b"
     },
     {
       "id": "rune_sol",
       "url": "/assets/icons/svg/rune_sol.svg",
-      "source": "offline_synthesized",
-      "bytes": 322,
-      "sha256": "80c5d8f829388326"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/rune-stone.svg",
+      "bytes": 1143,
+      "sha256": "83e0f3b4983fa7d9"
     },
     {
       "id": "rune_vex",
       "url": "/assets/icons/svg/rune_vex.svg",
-      "source": "offline_synthesized",
-      "bytes": 340,
-      "sha256": "64408e88711aedf8"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/eclipse-flare.svg",
+      "bytes": 1421,
+      "sha256": "5276892c15ea8f4d"
     },
     {
       "id": "rune_thul",
       "url": "/assets/icons/svg/rune_thul.svg",
-      "source": "offline_synthesized",
-      "bytes": 359,
-      "sha256": "fa96ea1ca426e357"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/crystal-cluster.svg",
+      "bytes": 715,
+      "sha256": "a3ec85e39e3978a1"
     },
     {
       "id": "rune_chain_fork",
       "url": "/assets/icons/svg/rune_chain_fork.svg",
-      "source": "offline_synthesized",
-      "bytes": 280,
-      "sha256": "1f3d6b775f84aa23"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/willdabeast/chain-lightning.svg",
+      "bytes": 4304,
+      "sha256": "e8ac9b770963a396"
     },
     {
       "id": "rune_execute",
       "url": "/assets/icons/svg/rune_execute.svg",
-      "source": "offline_synthesized",
-      "bytes": 439,
-      "sha256": "1f5517ca324e4872"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/guillotine.svg",
+      "bytes": 522,
+      "sha256": "4afc4c01822ea552"
     },
     {
       "id": "rune_interrupt",
       "url": "/assets/icons/svg/rune_interrupt.svg",
-      "source": "offline_synthesized",
-      "bytes": 389,
-      "sha256": "d5a1db99fd3c07d3"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/shatter.svg",
+      "bytes": 1147,
+      "sha256": "b68c17ccf1009a3e"
     },
     {
       "id": "rune_gravity_pull",
       "url": "/assets/icons/svg/rune_gravity_pull.svg",
-      "source": "offline_synthesized",
-      "bytes": 549,
-      "sha256": "f2ca25549a4ca32e"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/vortex.svg",
+      "bytes": 1972,
+      "sha256": "01d1aaa8151e314c"
     },
     {
       "id": "rune_crimson_leech",
       "url": "/assets/icons/svg/rune_crimson_leech.svg",
-      "source": "offline_synthesized",
-      "bytes": 335,
-      "sha256": "25f57729abde5c27"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/drop.svg",
+      "bytes": 406,
+      "sha256": "eee724ddb7e377b4"
     },
     {
       "id": "rune_echo_twin",
       "url": "/assets/icons/svg/rune_echo_twin.svg",
-      "source": "offline_synthesized",
-      "bytes": 316,
-      "sha256": "6bc37580121d6799"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/mirror-mirror.svg",
+      "bytes": 562,
+      "sha256": "6702aab5c23f00bd"
     },
     {
       "id": "rune_overload_threat",
       "url": "/assets/icons/svg/rune_overload_threat.svg",
-      "source": "offline_synthesized",
-      "bytes": 504,
-      "sha256": "506c7d23ef1fd507"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/wolf-howl.svg",
+      "bytes": 830,
+      "sha256": "466e01e7129953a4"
     },
     {
       "id": "boss_deep_breath",
       "url": "/assets/icons/svg/boss_deep_breath.svg",
-      "source": "offline_synthesized",
-      "bytes": 334,
-      "sha256": "511f5ba4dae2f363"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/dragon-breath.svg",
+      "bytes": 783,
+      "sha256": "a4f236d0cff736cb"
     },
     {
       "id": "boss_tank_swap",
       "url": "/assets/icons/svg/boss_tank_swap.svg",
-      "source": "offline_synthesized",
-      "bytes": 364,
-      "sha256": "5e436c54f1a25397"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/broken-shield.svg",
+      "bytes": 1245,
+      "sha256": "fbdb22ac38fcc298"
     },
     {
       "id": "boss_mass_res",
       "url": "/assets/icons/svg/boss_mass_res.svg",
-      "source": "offline_synthesized",
-      "bytes": 596,
-      "sha256": "29fedc55a928a034"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/skull-crossed-bones.svg",
+      "bytes": 1601,
+      "sha256": "244a8300de58d168"
     },
     {
       "id": "boss_cataclysm",
       "url": "/assets/icons/svg/boss_cataclysm.svg",
-      "source": "offline_synthesized",
-      "bytes": 325,
-      "sha256": "db75c184247ed2a3"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/volcano.svg",
+      "bytes": 1537,
+      "sha256": "dfec5b2c3299fea3"
     },
     {
       "id": "engraving_chronomancer",
       "url": "/assets/icons/svg/engraving_chronomancer.svg",
-      "source": "offline_synthesized",
-      "bytes": 422,
-      "sha256": "9315c8522ec4492c"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/clockwork.svg",
+      "bytes": 2861,
+      "sha256": "441fa94bd1e5825f"
     },
     {
       "id": "engraving_flesh_wound",
       "url": "/assets/icons/svg/engraving_flesh_wound.svg",
-      "source": "offline_synthesized",
-      "bytes": 341,
-      "sha256": "085bd53f4a94dd7e"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/crossed-sabres.svg",
+      "bytes": 1596,
+      "sha256": "cb1430d08fdf14be"
     },
     {
       "id": "misc_auction_gold",
       "url": "/assets/icons/svg/misc_auction_gold.svg",
-      "source": "offline_synthesized",
-      "bytes": 563,
-      "sha256": "1c3a1c15504be100"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/badges/coins.svg",
+      "bytes": 694,
+      "sha256": "213daf89b54208cc"
     },
     {
       "id": "misc_mythic_keystone",
       "url": "/assets/icons/svg/misc_mythic_keystone.svg",
-      "source": "offline_synthesized",
-      "bytes": 528,
-      "sha256": "bb796a06dca7fce0"
+      "source": "remote_cc0",
+      "upstream": "https://cdn.jsdelivr.net/gh/game-icons/icons@master/lorc/key.svg",
+      "bytes": 1448,
+      "sha256": "c335efe46e533057"
     }
   ],
   "summary": {
-    "totalModels": 12,
-    "remoteModels": 0,
-    "synthesizedModels": 12,
-    "totalIcons": 54,
-    "remoteIcons": 0,
-    "synthesizedIcons": 54
+    "totalModels": 64,
+    "remoteModels": 64,
+    "failedModels": [],
+    "totalIcons": 95,
+    "remoteIcons": 95,
+    "failedIcons": []
   }
 }

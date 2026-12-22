@@ -18,17 +18,14 @@ export type Locale = 'en' | 'zh';
 const LOCALE_STORAGE_KEY = 'sunspire_chronicles_locale';
 
 export function loadSavedLocale(): Locale {
-  if (typeof window === 'undefined') return 'en';
+  if (typeof window === 'undefined') return 'zh';
   try {
     const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
     if (saved === 'zh' || saved === 'en') return saved;
-    if (navigator.language && navigator.language.toLowerCase().startsWith('zh')) {
-      return 'zh';
-    }
   } catch {
     // Ignore storage errors
   }
-  return 'en';
+  return 'zh';
 }
 
 export function saveLocale(lang: Locale): void {
@@ -374,7 +371,7 @@ export const UI_TEXT: Record<Locale, Record<string, string>> = {
     titleTagline:
       '踏上完整的 1–60 级艾泽拉斯风史诗征程。跨越六大疆域与团队副本，精通战法牧仇恨循环、打断链、战术宏、铁匠附魔与合剂增益。',
     enterRealm: '踏入艾泽征程',
-    continueParty: '继续冒险 (Lv {lv})',
+    continueParty: '继续冒险 ({lv}级)',
     titleControls:
       'Enter / 空格 开始 · 滚轮缩放 · 点击英雄查看 · W 世界地图 · Q 任务日志 · C 圣所营地 · U 公会大厅 · B 背包 · G 战术宏 · T 天赋 · Esc 暂停',
 
@@ -409,7 +406,7 @@ export const UI_TEXT: Record<Locale, Record<string, string>> = {
     active: '当前所在',
     travelHere: '传送至此',
     enterInstance: '进入副本',
-    recommendedLv: '推荐 Lv {lv}',
+    recommendedLv: '推荐 {lv}级',
     clearedTimes: '已通关 {n} 次',
     unlockHint: '在{zone}击败 {n} 名敌人解锁',
     raidTag: '终局团队副本',
@@ -473,7 +470,7 @@ export const UI_TEXT: Record<Locale, Record<string, string>> = {
     // World Map
     atlasTitle: '旭日大陆 · 世界舆图',
     atlasSub: '纵览 1–60 级完整魔兽征程：六大野外疆域、三大五人地下城与终局熔火团队副本。',
-    fieldRealmsHeader: '野外探索疆域 (Lv 1–60)',
+    fieldRealmsHeader: '野外探索疆域 (1–60级)',
     instancesHeader: '地下城与终局团队副本',
     currentLocation: '当前所在',
     factionStanding: '所属声望',
@@ -569,7 +566,7 @@ export const UI_TEXT: Record<Locale, Record<string, string>> = {
     // 公会大厅、全局技能与挂机采集任务
     guildTitle: '公会大厅与挂机采集远征',
     guildSub: '解锁全队常驻的公会全局被动技能，并指派后勤公会成员前往各大疆域执行离线采集任务。',
-    guildLevel: '公会 Lv {lv}',
+    guildLevel: '公会 {lv}级',
     guildXpLabel: '公会经验',
     guildPerkPoints: '技能点数',
     guildDonateBtn: '捐献 {gold}金 (+{xp} 经验)',
@@ -598,13 +595,13 @@ export const UI_TEXT: Record<Locale, Record<string, string>> = {
     guildClaimSpoils: '收取收获',
     guildRecall: '召回',
     guildReadyToClaim: '已凯旋，可收取！',
-    guildReqLevel: '需要公会 Lv {lv}',
+    guildReqLevel: '需要公会 {lv}级',
     guildGearChance: '{pct}% 概率掉落 {rarity}+ 装备',
     guildMemberIdle: '空闲待命',
     guildMemberOnMission: '外出采集中',
     guildMemberAvailable: '可招募',
     guildMemberRecruitBtn: '招募 ({gold}金)',
-    guildMemberStats: 'Lv {lv} · 采集速度 +{spd}% · 产出 +{yld}%',
+    guildMemberStats: '{lv}级 · 采集速度 +{spd}% · 产出 +{yld}%',
     guildMemberMissionsDone: '已完成 {n} 次采集',
     guildTotalMissions: '累计完成 {n} 次远征',
     toastGuildRenamed: '公会徽章名称已更新！',
@@ -624,7 +621,7 @@ export const UI_TEXT: Record<Locale, Record<string, string>> = {
     chooseClassLabel: '选择你的天命职业',
     raidBuffLabel: '团队光环',
     startAdventureBtn: '踏入溪金郡',
-    continueAdventureBtn: '继续史诗征程 (Lv {lv})',
+    continueAdventureBtn: '继续史诗征程 ({lv}级)',
     modeFullIdle: '全自动挂机',
     modeSemiAuto: '半自动微操',
     modeFullManual: '纯手动掌控',
@@ -763,10 +760,15 @@ export function localizeSlot(lang: Locale, slot: EquipSlot): string {
   const map: Record<EquipSlot, string> = {
     MainHand: '主手',
     OffHand: '副手',
-    Head: '头部',
+    Head: '头盔',
+    Shoulders: '护肩',
+    Cloak: '披风',
     Chest: '胸甲',
     Hands: '护手',
+    Waist: '腰带',
     Legs: '护腿',
+    Feet: '战靴',
+    Ring: '戒指',
     Trinket: '饰品',
   };
   return map[slot];
@@ -809,53 +811,108 @@ export function localizeSalvageOption(lang: Locale, id: AutoSalvageThreshold): s
 }
 
 export const ZONE_ZH: Record<string, { name: string; subtitle: string; lore: string }> = {
+  stormwind_citadel: {
+    name: '暴风王城',
+    subtitle: '联盟安全主城 · 铁匠与贸易广场 · 1–10级',
+    lore: '巍峨的白石城墙与蓝顶尖塔矗立在海湾之畔，英雄们在此休整锻造、补给药剂并接受王城悬赏。',
+  },
   sunspire_woods: {
-    name: '旭日林地',
-    subtitle: '阳光斑驳的翡翠林间 · Lv 1–10',
-    lore: '古老的精灵哨塔俯瞰着林间小道，森林狼与荆棘掠夺者正悄然逼近前哨营地。',
+    name: '艾尔文 · 闪金林地',
+    subtitle: '阳光斑驳的翡翠林间 · 1–10级',
+    lore: '古老的哨塔与狮王旅店俯瞰着石板大道，森林恶狼与荆棘掠夺者正悄然逼近前哨营地。',
+  },
+  irondeep_ore_valley: {
+    name: '铁炉富矿谷',
+    subtitle: '矮人精金矿场与锻造山道 · 8–16级',
+    lore: '群山深处的矮人矿道回荡着铁锤敲击声，富锡与精金矿脉吸引了无数矿工与劫掠者。',
+  },
+  argent_stronghold: {
+    name: '银色要塞',
+    subtitle: '圣光十字军阵营堡垒 · 14–22级',
+    lore: '高悬圣光战旗的边境要塞，圣骑士团在此集结远征军并向勇士发放阵营委任状。',
   },
   westfall_plains: {
-    name: '西荒原野',
-    subtitle: '风吹麦浪的琥珀边疆 · Lv 10–20',
+    name: '西部荒野',
+    subtitle: '风吹麦浪的琥珀边疆 · 10–20级',
     lore: '荒废的风车与金色麦田间，失控的收割傀儡与赤带强盗占领了昔日的粮仓。',
   },
+  booty_bay_harbor: {
+    name: '藏宝海湾中立港',
+    subtitle: '地精自由贸易港与海盗海湾 · 18–26级',
+    lore: '帆影林立的南海商港，海风裹挟着朗姆酒与火药气息，热砂财团与血帆海盗在此明争暗斗。',
+  },
   stranglethorn_wilds: {
-    name: '荆棘荒野',
-    subtitle: '远古巨魔神庙丛林 · Lv 20–30',
+    name: '荆棘谷密林',
+    subtitle: '远古巨魔神庙丛林 · 20–30级',
     lore: '湿热的古老雨林深处矗立着苔藓覆盖的阶梯神庙，血鳞巨魔在此举行秘法仪式。',
+  },
+  bloodring_arena_isle: {
+    name: '血环竞技岛',
+    subtitle: '古拉巴什冠军角斗场 · 28–36级',
+    lore: '碧海环抱的环形角斗孤岛，唯有连克强敌的冠军战团才能开启竞技场中央的黄金宝箱。',
   },
   frostpeak_crags: {
     name: '霜峰雪岭',
-    subtitle: '寒风呼啸的矮人雪峰 · Lv 30–40',
-    lore: '终年积雪的山脊上燃着矮人符文火盆，霜巨魔与冰霜元素封锁了通往圣殿的栈道。',
+    subtitle: '寒风呼啸的矮人雪峰 · 30–40级',
+    lore: '终年积雪的山脊上燃着矮人符文火盆，霜峰巨人与冰霜元素封锁了通往圣殿的栈道。',
   },
   ashen_wastes: {
-    name: '灰烬焦土',
-    subtitle: '岩浆裂谷与黑曜荒原 · Lv 40–50',
+    name: '黑石焦土',
+    subtitle: '岩浆裂谷与黑曜荒原 · 40–50级',
     lore: '灼热的火山裂隙不断喷涌余烬，黑曜魔像与熔火恶犬守卫着通往地心圣殿的裂门。',
   },
   dragonspine_citadel: {
     name: '龙脊堡垒',
-    subtitle: '暮光笼罩的龙族绝顶 · Lv 50–60',
+    subtitle: '暮光笼罩的龙族绝顶 · 50–60级',
     lore: '悬浮于高空云海之巅的玄石祭坛，唯有最精锐的传奇小队方能直面远古龙裔与虚空领主。',
+  },
+  obsidian_world_boss: {
+    name: '古龙世界首领巢穴',
+    subtitle: '远古黑曜巨龙领域 · 58–60级',
+    lore: '火山绝壁之巅的焦黑龙巢，黑曜龙母的吐息照亮整片天穹，静候传奇远征团的终极挑战。',
   },
 };
 
 export const ZONE_EN: Record<string, { name: string; subtitle: string; lore: string }> = {
+  stormwind_citadel: {
+    name: 'Stormwind Royal Citadel',
+    subtitle: 'Capital Safe Hub · Trade & Forge Square · Lv 1–10',
+    lore: 'White-stone ramparts and sapphire spires overlooking the western bay.',
+  },
   sunspire_woods: {
-    name: 'Sunspire Woods',
+    name: 'Goldbrook Shire',
     subtitle: 'Sun-dappled emerald glades · Lv 1–10',
     lore: 'Ancient watchtowers guard sunlit clearings where wolves and briar raiders prowl.',
+  },
+  irondeep_ore_valley: {
+    name: 'Ironforge Rich-Ore Valley',
+    subtitle: 'Dwarven quarries & forge mines · Lv 8–16',
+    lore: 'Hammer echoes ring from rich tin and mithril veins carved into the northern ridge.',
+  },
+  argent_stronghold: {
+    name: 'Argent Dawn Stronghold',
+    subtitle: 'Paladin Faction Fortress · Lv 14–22',
+    lore: 'A sunlit bastion of paladins rallying crusaders against frontier darkness.',
   },
   westfall_plains: {
     name: 'Westfall Plains',
     subtitle: 'Amber windswept farmlands · Lv 10–20',
     lore: 'Abandoned windmills and golden ridges overrun by harvest golems and Redband outlaws.',
   },
+  booty_bay_harbor: {
+    name: 'Booty Bay Neutral Harbor',
+    subtitle: 'Goblin Corsair Free Port · Lv 18–26',
+    lore: 'Bustling timber piers and pirate sails anchored in the emerald southern cove.',
+  },
   stranglethorn_wilds: {
     name: 'Stranglethorn Wilds',
     subtitle: 'Ancient troll temple jungle · Lv 20–30',
     lore: 'Dense emerald canopy hiding moss-covered ziggurats and Bloodscale warbands.',
+  },
+  bloodring_arena_isle: {
+    name: 'Bloodring Arena Isle',
+    subtitle: 'Champions Coliseum Isle · Lv 28–36',
+    lore: 'An island coliseum where elite warbands clash for arena chests and glory.',
   },
   frostpeak_crags: {
     name: 'Frostpeak Crags',
@@ -871,6 +928,11 @@ export const ZONE_EN: Record<string, { name: string; subtitle: string; lore: str
     name: 'Dragonspine Citadel',
     subtitle: 'Twilight obsidian summit · Lv 50–60',
     lore: 'Obsidian spires above the twilight clouds where ancient drakes test champions.',
+  },
+  obsidian_world_boss: {
+    name: 'Obsidian Wyrm Lair',
+    subtitle: 'Ancient World Boss Domain · Lv 58–60',
+    lore: 'The scorched volcanic roost of the ancient Obsidian Broodmother.',
   },
 };
 
@@ -894,6 +956,10 @@ export const DUNGEON_EN: Record<string, { name: string; subtitle: string }> = {
     name: 'The Irondeep Mines',
     subtitle: '5-Man Tactical Dungeon · 3 Packs + 2 Bosses',
   },
+  scarlet_monastery: {
+    name: 'Scarlet Cathedral Cloister',
+    subtitle: '5-Man Crusade Dungeon · 2 Packs + 2 Bosses',
+  },
   sunken_ziggurat: {
     name: 'Sunken Ziggurat',
     subtitle: '5-Man Jungle Dungeon · 2 Packs + 2 Bosses',
@@ -902,28 +968,40 @@ export const DUNGEON_EN: Record<string, { name: string; subtitle: string }> = {
     name: 'Frostcrown Sanctum',
     subtitle: '5-Man Alpine Dungeon · 2 Packs + 2 Bosses',
   },
+  blackrock_depths: {
+    name: 'Blackrock Foundry Depths',
+    subtitle: '5-Man Volcanic Dungeon · 2 Packs + 2 Bosses',
+  },
   molten_sanctum: {
     name: 'Molten Sanctum (Raid)',
-    subtitle: 'Endgame Raid · 4 Legendary Volcanic Bosses',
+    subtitle: 'Endgame Raid · 5 Legendary Volcanic Bosses',
   },
 };
 
 export const DUNGEON_ZH: Record<string, { name: string; subtitle: string }> = {
   irondeep_mines: {
-    name: '铁深矿井',
-    subtitle: '5人战术地下城 · 3波小怪 + 2位首领',
+    name: '死亡矿井 · 铁湾船坞',
+    subtitle: '5人战术地下城 · 3波巡逻 + 2位首领',
+  },
+  scarlet_monastery: {
+    name: '血色修道院 · 大教堂',
+    subtitle: '5人十字军地下城 · 2波护卫 + 2位首领',
   },
   sunken_ziggurat: {
-    name: '沉没神庙',
+    name: '沉没神庙 · 祖尔祭坛',
     subtitle: '5人雨林地下城 · 2波护卫 + 2位首领',
   },
   frostcrown_sanctum: {
     name: '霜冠圣殿',
     subtitle: '5人极寒地下城 · 2波巨像 + 2位首领',
   },
+  blackrock_depths: {
+    name: '黑石深渊 · 暗炉城',
+    subtitle: '5人熔火地下城 · 2波黑铁卫队 + 2位首领',
+  },
   molten_sanctum: {
-    name: '熔火圣殿（团本）',
-    subtitle: '终局史诗团队副本 · 4位传奇熔火首领',
+    name: '熔火圣殿 · 黑曜龙巢（团本）',
+    subtitle: '终局史诗团队副本 · 5位传奇巨龙与炎魔首领',
   },
 };
 
@@ -944,6 +1022,8 @@ export const ENCOUNTER_ZH: Record<string, string> = {
   'Smelter Guard (3/5)': '熔炉卫队 (3/5)',
   'Boss: Foreman Kragg (4/5)': '首领：工头克拉格 (4/5)',
   'Final Boss: Archmage Vaelen (5/5)': '最终首领：大法师维伦 (5/5)',
+  'Cathedral Zealots (1/4)': '大教堂狂热者 (1/4)',
+  'Armory Sentinels (2/4)': '武器库哨卫 (2/4)',
   'Temple Wardens (1/4)': '神庙守卫 (1/4)',
   'Venom Ritualists (2/4)': '毒血祭司团 (2/4)',
   "Boss: High Priest Zul'kar (3/4)": '首领：高阶祭司祖尔卡 (3/4)',
@@ -952,6 +1032,8 @@ export const ENCOUNTER_ZH: Record<string, string> = {
   'Runebound Frostkin (2/4)': '符文冰裔 (2/4)',
   'Boss: Jarl Skadi (3/4)': '首领：冰霜领主斯卡迪 (3/4)',
   'Final Boss: Frostmaw the Wyrm (4/4)': '最终首领：冰川巨龙霜喉 (4/4)',
+  'Blackiron Forgemasters (1/4)': '黑铁锻造卫队 (1/4)',
+  'Shadowforge Guard (2/4)': '暗炉守卫 (2/4)',
   'Raid Boss 1: Magmadar the Hound (1/4)': '团本首领 1：熔岩巨犬玛格曼达 (1/4)',
   'Raid Boss 2: Baron Ashflare (2/4)': '团本首领 2：灰焰男爵 (2/4)',
   'Raid Boss 3: Majordomo Solarius (3/4)': '团本首领 3：管理者索拉里斯 (3/4)',
@@ -961,6 +1043,7 @@ export const ENCOUNTER_ZH: Record<string, string> = {
   'Raid Boss 3: Majordomo Solarius (3/5)': '团本首领 3：管理者索拉里斯 (3/5)',
   'Raid Boss 4: Emberlord Ragnok (4/5)': '团本首领 4：炎魔领主拉格诺克 (4/5)',
   'Final Raid Boss: Broodmother Nyxaria (5/5)': '终局巨龙：黑曜龙母尼克萨莉亚 (5/5)',
+  'Pinnacle Boss: Broodmother Nyxaria (5/5)': '终局巨龙：黑曜龙母尼克萨莉亚 (5/5)',
 };
 
 export function localizeEncounterName(lang: Locale, name: string): string {
@@ -1002,6 +1085,8 @@ export const ENEMY_ZH: Record<string, string> = {
   boss_majordomo: '管理者索拉里斯',
   boss_ragnok: '炎魔领主拉格诺克',
   boss_broodmother_nyxaria: '黑曜龙母尼克萨莉亚',
+  treasure_goblin: '黄金藏宝地精',
+  rare_silver_elite: '银龙稀有精英',
 };
 
 export function localizeEnemyName(lang: Locale, archetypeId?: string, fallback = ''): string {
@@ -1060,6 +1145,12 @@ export const SKILL_ZH: Record<string, { name: string; desc: string }> = {
   counter_shot: { name: '反制射击', desc: '无共CD远程打断箭，瞬发中断敌人施法。' },
   rapid_fire: { name: '急速射击', desc: '激发野性迅捷，大幅提升敏捷与暴击几率。' },
   shadow_ambush: { name: '暗影伏击', desc: '极高暴击率的致命背刺斩击。' },
+  fade: { name: '渐隐术', desc: '无共CD暗影遮蔽：临时压制 60% + 220 点治疗仇恨，持续 6 秒。' },
+  polymorph: { name: '变形术', desc: '将次要非首领敌人变为绵羊 8 秒（受伤害立即打破）。' },
+  feint: { name: '佯攻', desc: '无共CD闪身卸仇：立即降低当前目标 38% 仇恨，防止近战 OT。' },
+  sap: { name: '闷棍', desc: '瘫痪次要非首领敌人 6 秒（受伤害立即惊醒）。' },
+  feign_death: { name: '假死', desc: '无共CD经典猎人假死：瞬间清空所有敌人 80% 仇恨！' },
+  freezing_trap: { name: '冰冻陷阱', desc: '将次要非首领敌人冰封 7 秒（受伤害立即碎裂）。' },
   auto_attack: { name: '普通攻击', desc: '基础攻击。' },
 };
 
@@ -1082,16 +1173,23 @@ export function localizeBuffName(lang: Locale, buffId: string, fallback: string)
     sundered_armor: '破甲裂痕',
     holy_fire: '圣火烙印',
     serpent_sting: '毒蛇钉刺',
+    fade: '渐隐遮蔽',
+    cc_polymorph: '变形术',
+    cc_sap: '闷棍',
+    cc_freezing_trap: '冰冻陷阱',
   };
   return map[buffId] ?? fallback;
 }
 
 export function localizeGambitTarget(lang: Locale, target: GambitTargetSelector): string {
   const map: Record<GambitTargetSelector, [string, string]> = {
-    CURRENT_TARGET: ['Current Enemy', '当前敌人'],
+    CURRENT_TARGET: ['Current Enemy (Active)', '当前主目标（非控场）'],
     HIGHEST_THREAT_LOOSE_ENEMY: ['Loose Enemy (Not on Tank)', 'OT散怪（未攻击坦克）'],
+    SECONDARY_THREAT_ENEMY: ['Secondary Add (Tab-Tank)', '副目标小怪（切目标补仇恨）'],
+    CC_CANDIDATE_ENEMY: ['Secondary Add (CC Target)', '副目标小怪（控场候选）'],
     CASTING_ENEMY: ['Casting Enemy', '正在施法的敌人'],
     LOWEST_HP_ALLY: ['Lowest HP Ally', '血量最低队友'],
+    TRIAGE_ALLY: ['Triage Ally (Tank/OT Priority)', '危机分诊队友（坦克/OT优先）'],
     TANK_ALLY: ['Tank Ally', '坦克队友'],
     SELF: ['Self', '自身'],
   };
@@ -1104,8 +1202,12 @@ export function localizeConditionType(lang: Locale, type: GambitCondition['type'
     TARGET_IS_CASTING: ['Target Is Casting', '目标正在施法'],
     HP_BELOW_PCT: ['Target HP Below %', '目标生命低于 %'],
     RESOURCE_ABOVE: ['My Resource At Least', '自身资源至少'],
-    ENEMY_COUNT_AT_LEAST: ['Enemies Alive At Least', '存活敌人数至少'],
+    ENEMY_COUNT_AT_LEAST: ['Active Non-CC Enemies ≥', '非控场活跃敌人数至少'],
     MISSING_BUFF: ['Target Missing Buff', '目标缺少增益'],
+    THREAT_PCT_ABOVE: ['My Threat % ≥', '自身仇恨占比至少 %'],
+    SELF_HAS_AGGRO: ['Self Has Aggro (OT)', '自身正被敌人攻击(OT)'],
+    PARTY_INJURED_AT_LEAST: ['Injured Allies ≥ Count', '残血队友人数至少'],
+    NO_CC_ACTIVE: ['No Active Hard CC', '场上尚无硬控目标'],
   };
   return lang === 'zh' ? map[type][1] : map[type][0];
 }
@@ -1122,9 +1224,17 @@ export function formatLocalizedCondition(lang: Locale, cond: GambitCondition): s
       case 'RESOURCE_ABOVE':
         return `Resource ≥ ${cond.threshold}`;
       case 'ENEMY_COUNT_AT_LEAST':
-        return `Enemies ≥ ${cond.count}`;
+        return `Active Enemies ≥ ${cond.count}`;
       case 'MISSING_BUFF':
         return `Missing ${localizeBuffName('en', cond.buffId, cond.buffId)}`;
+      case 'THREAT_PCT_ABOVE':
+        return `Threat ≥ ${cond.threshold}%`;
+      case 'SELF_HAS_AGGRO':
+        return 'Self Has Aggro';
+      case 'PARTY_INJURED_AT_LEAST':
+        return `${cond.count}+ Allies < ${cond.hpPct}% HP`;
+      case 'NO_CC_ACTIVE':
+        return 'No Active CC';
     }
   }
   switch (cond.type) {
@@ -1137,9 +1247,17 @@ export function formatLocalizedCondition(lang: Locale, cond: GambitCondition): s
     case 'RESOURCE_ABOVE':
       return `资源 ≥ ${cond.threshold}`;
     case 'ENEMY_COUNT_AT_LEAST':
-      return `存活敌人 ≥ ${cond.count}`;
+      return `非控场敌人 ≥ ${cond.count}`;
     case 'MISSING_BUFF':
       return `缺少【${localizeBuffName('zh', cond.buffId, cond.buffId)}】`;
+    case 'THREAT_PCT_ABOVE':
+      return `仇恨占比 ≥ ${cond.threshold}%`;
+    case 'SELF_HAS_AGGRO':
+      return '自身正承受仇恨(OT)';
+    case 'PARTY_INJURED_AT_LEAST':
+      return `≥${cond.count}名队友血量 < ${cond.hpPct}%`;
+    case 'NO_CC_ACTIVE':
+      return '场上尚无控场目标';
   }
 }
 
@@ -1147,16 +1265,22 @@ export const TALENT_BRANCH_ZH: Record<string, string> = {
   Protection: '神圣防护',
   Retribution: '惩戒圣印',
   Holy: '神圣光明',
-  Bulwark: '防御壁垒',
-  Warlord: '狂暴战神',
+  Bulwark: '钢铁壁垒',
+  Warlord: '武器战神',
+  Fury: '狂暴怒火',
   Sentinel: '铁卫哨兵',
+  Light: '神圣圣光',
   Lightbearer: '圣光使者',
   Discipline: '戒律冥想',
+  Smite: '神圣惩击',
   Radiance: '神圣光辉',
   Pyromancy: '烈焰火法',
+  Cryomancy: '极寒冰法',
   Frostweave: '极寒冰法',
+  Arcane: '奥术秘法',
   Arcana: '奥术秘法',
   Assassination: '奇袭刺杀',
+  Combat: '剑刃战斗',
   Skirmisher: '剑刃战斗',
   Subtlety: '敏锐潜影',
   Marksmanship: '精准射击',
@@ -1165,60 +1289,107 @@ export const TALENT_BRANCH_ZH: Record<string, string> = {
 };
 
 export const TALENT_ZH: Record<string, { name: string; desc: string }> = {
-  vg_iron_skin: { name: '铁甲精通', desc: '每级 +6% 护甲与 +3% 耐力。' },
-  vg_defiance: { name: '不屈挑衅', desc: '每级 +12% 仇恨制造。' },
-  vg_titan_heart: { name: '壁垒之心', desc: '每级 +10% 耐力与 +8% 护甲。' },
-  vg_cruel_edge: { name: '残忍', desc: '每级 +4% 力量与 +2% 近战暴击。' },
-  vg_battle_fury: { name: '无尽怒火', desc: '每级 +12% 怒气获取。' },
-  vg_juggernaut: { name: '势不可挡', desc: '每级 +10% 造成伤害。' },
-  vg_vigilance: { name: '迅捷反射', desc: '每级 +4% 敏捷与 +3% 耐力。' },
-  vg_commanding: { name: '领袖威严', desc: '每级 +6% 力量与 +8% 仇恨。' },
-  vg_citadel: { name: '行走堡垒', desc: '每级 +12% 护甲与 +10% 怒气获取。' },
-  cl_mending: { name: '神圣愈合', desc: '每级 +5% 治疗效果。' },
-  cl_grace: { name: '神恩术', desc: '每级 +3% 法术暴击与 +4% 智力。' },
-  cl_beacon: { name: '太阳井导管', desc: '每级 +12% 治疗效果。' },
-  cl_meditation: { name: '冥想', desc: '每级 +6% 精神与 +6% 法力回复。' },
-  cl_clarity: { name: '精神敏锐', desc: '每级 +6% 智力。' },
-  cl_serene: { name: '宁静之心', desc: '每级 +15% 法力回复与 +6% 耐力。' },
-  cl_searing: { name: '灼热信仰', desc: '每级 +6% 造成伤害。' },
-  cl_zeal: { name: '烈日狂热', desc: '每级 +4% 暴击与 +4% 治疗效果。' },
-  cl_sanctuary: { name: '圣所光环', desc: '每级 +10% 护甲与 +8% 精神。' },
-  ar_ignite: { name: '点燃', desc: '每级 +5% 法术伤害。' },
-  ar_incinerate: { name: '火焰重击', desc: '每级 +3.5% 法术暴击。' },
-  ar_combustion: { name: '烈阳燃烧', desc: '每级 +12% 法术伤害与 +4% 暴击。' },
-  ar_ice_shards: { name: '寒冰碎片', desc: '每级 +4% 智力与 +3% 伤害。' },
-  ar_winter_chill: { name: '极寒冰封', desc: '每级 +5% 耐力与 +4% 暴击。' },
-  ar_shatter: { name: '碎冰矩阵', desc: '每级 +10% 暴击几率。' },
-  ar_mind: { name: '奥术心智', desc: '每级 +5% 智力与 +5% 精神。' },
-  ar_flow: { name: '魔网涌流', desc: '每级 +12% 法力回复。' },
-  ar_subtlety: { name: '奥术精妙', desc: '每级 -15% 仇恨制造并 +8% 伤害。' },
-  sb_malice: { name: '恶意', desc: '每级 +3% 近战暴击与 +3% 伤害。' },
-  sb_lethality: { name: '致命偷袭', desc: '每级 +6% 敏捷。' },
-  sb_cold_blood: { name: '冷血精准', desc: '每级 +12% 伤害与 +5% 暴击。' },
-  sb_precision: { name: '双刃精准', desc: '每级 +5% 力量与 +3% 敏捷。' },
-  sb_lightning: { name: '闪电反射', desc: '每级 +6% 敏捷与 +5% 耐力。' },
-  sb_adrenaline: { name: '剑刃大师', desc: '每级 +14% 造成伤害。' },
-  sb_shadow_veil: { name: '暗影帷幕', desc: '每级 -6% 仇恨制造并 +3% 敏捷。' },
-  sb_ghost: { name: '鬼魅步法', desc: '每级 +8% 护甲与 +6% 耐力。' },
-  sb_master_shadow: { name: '敏锐大师', desc: '每级 -15% 仇恨制造并 +10% 暴击。' },
-  db_redoubt: { name: '神圣壁垒', desc: '每级 +6% 护甲与 +4% 耐力。' },
-  db_righteous_fury: { name: '正义之怒', desc: '每级 +14% 仇恨制造。' },
-  db_ardent_defender: { name: '炽热防御者', desc: '每级 +10% 耐力与 +10% 护甲。' },
-  db_conviction: { name: '定罪', desc: '每级 +4% 力量与 +3% 暴击。' },
-  db_sanctity: { name: '圣洁光环', desc: '每级 +6% 神圣与物理伤害。' },
-  db_avenging_wrath: { name: '复仇之怒', desc: '每级 +14% 伤害与 +4% 暴击。' },
-  db_divine_intellect: { name: '神圣智慧', desc: '每级 +6% 智力与 +6% 法力回复。' },
-  db_illumination: { name: '启迪', desc: '每级 +6% 治疗效果与 +3% 暴击。' },
-  db_light_beacon: { name: '圣光道标', desc: '每级 +12% 治疗效果与 +8% 耐力。' },
-  ws_lethal_shots: { name: '致命射击', desc: '每级 +3.5% 远程暴击几率。' },
-  ws_mortal_shots: { name: '致死箭术', desc: '每级 +6% 敏捷与 +4% 伤害。' },
-  ws_trueshot: { name: '强击宗师', desc: '每级 +14% 造成伤害与 +4% 暴击。' },
-  ws_ferocity: { name: '凶暴野性', desc: '每级 +5% 敏捷与 +4% 耐力。' },
-  ws_bestial_wrath: { name: '狂野怒火', desc: '每级 +8% 伤害与 +6% 护甲。' },
-  ws_alpha_pack: { name: '狼群领袖', desc: '每级 +10% 伤害与 +5% 暴击。' },
-  ws_hawk_eye: { name: '鹰眼', desc: '每级 +5% 敏捷与 -5% 仇恨。' },
-  ws_trap_mastery: { name: '荒野陷阱', desc: '每级 +8% 耐力与 +6% 护甲。' },
-  ws_wyvern_mastery: { name: '双足飞龙专精', desc: '每级 +10% 暴击与 -10% 仇恨。' },
+  // === 黎明圣骑士 (15) ===
+  db_redoubt: { name: '盾牌壁垒', desc: '每级 +8% 护甲与 +5% 耐力。' },
+  db_righteous_fury: { name: '正义之怒', desc: '每级 +16% 神圣仇恨制造。' },
+  db_ardent_defender: { name: '炽热防御者', desc: '每级 +12% 耐力与 +12% 护甲。' },
+  db_sanctuary_bulwark: { name: '王者庇护壁垒', desc: '每级 +14% 护甲、+10% 仇恨与 +6% 耐力。' },
+  db_cap_aegis_sovereign: { name: '终极奥义·黎明神盾', desc: '大招强化：+25% 护甲、+20% 耐力并强化【圣盾守护】。' },
+  db_divine_intellect: { name: '神圣智慧', desc: '每级 +6% 智力与 +8% 法力回复。' },
+  db_illumination: { name: '圣光启迪', desc: '每级 +7% 治疗效果与 +3% 暴击。' },
+  db_holy_shock: { name: '神圣震击', desc: '每级 +12% 治疗效果与 +12% 伤害。' },
+  db_light_conduit: { name: '圣光道标', desc: '每级 +15% 治疗效果与 +12% 法力回复。' },
+  db_cap_solar_nova: { name: '终极奥义·烈阳裁决', desc: '大招强化：+22% 治疗、+15% 智力并强化【圣光审判】。' },
+  db_benediction: { name: '祈福圣印', desc: '每级 +6% 力量与 +4% 造成伤害。' },
+  db_conviction: { name: '虔诚定罪', desc: '每级 +4% 暴击与 +6% 造成伤害。' },
+  db_avenging_wrath: { name: '复仇之怒', desc: '每级 +15% 造成伤害与 +5% 暴击。' },
+  db_crusade_zeal: { name: '十字军狂热', desc: '每级 +14% 力量与 +8% 暴击几率。' },
+  db_cap_ashbringer: { name: '终极奥义·灰烬觉醒', desc: '大招强化：+28% 伤害、+12% 暴击并点燃【十字军打击】。' },
+
+  // === 先锋战士 (15) ===
+  vg_toughness: { name: '坚韧铁皮', desc: '每级 +8% 护甲与 +4% 耐力。' },
+  vg_defiance: { name: '不屈挑衅', desc: '每级 +15% 仇恨制造。' },
+  vg_fortress: { name: '行走堡垒', desc: '每级 +12% 耐力与 +15% 护甲。' },
+  vg_bastion_oath: { name: '钢铁誓约', desc: '每级 +15% 护甲与 +14% 仇恨。' },
+  vg_cap_colossus: { name: '终极奥义·山丘天神', desc: '大招强化：+30% 护甲、+22% 耐力并强化【盾墙守护】。' },
+  vg_weapon_mastery: { name: '武器大师', desc: '每级 +6% 力量与 +4% 造成伤害。' },
+  vg_impale: { name: '穿刺重击', desc: '每级 +4% 暴击几率与 +5% 伤害。' },
+  vg_titan_grip: { name: '泰坦重击', desc: '每级 +14% 伤害与 +8% 力量。' },
+  vg_mortal_cleave: { name: '致死顺劈', desc: '每级 +12% 力量与 +8% 暴击几率。' },
+  vg_cap_bladestorm: { name: '终极奥义·泰坦剑刃风暴', desc: '大招强化：+26% 伤害、+12% 暴击并强化【雷霆一击】。' },
+  vg_anger: { name: '怒不可遏', desc: '每级 +15% 命中与受击怒气获取。' },
+  vg_cruelty: { name: '残忍嗜血', desc: '每级 +4% 近战暴击几率。' },
+  vg_bloodthirst: { name: '势不可挡', desc: '每级 +10% 伤害与 +10% 耐力。' },
+  vg_rampage: { name: '狂乱暴怒', desc: '每级 +14% 伤害与 +20% 怒气获取。' },
+  vg_cap_recklessness: { name: '终极奥义·鲁莽战吼', desc: '大招强化：+25% 伤害、+15% 暴击并强化【破甲打击】。' },
+
+  // === 圣光牧师 (15) ===
+  cl_healing_focus: { name: '圣光专注', desc: '每级 +8% 治疗效果。' },
+  cl_inspiration: { name: '神圣灵感', desc: '每级 +4% 法术暴击与 +5% 治疗效果。' },
+  cl_seraph: { name: '炽天使合唱', desc: '每级 +15% 治疗效果与 +10% 智力。' },
+  cl_wellspring: { name: '圣泉涌流', desc: '每级 +14% 治疗效果与 +12% 精神。' },
+  cl_cap_divine_hymn: { name: '终极奥义·神圣赞美诗', desc: '大招强化：+28% 治疗、+15% 回蓝并强化【神圣光辉】。' },
+  cl_meditation: { name: '深度冥想', desc: '每级 +14% 精神法力回复。' },
+  cl_mental_agility: { name: '心灵澄澈', desc: '每级 +8% 智力与 +8% 精神。' },
+  cl_inner_fire: { name: '心灵之火', desc: '每级 +18% 护甲与 +12% 耐力。' },
+  cl_pain_suppression: { name: '痛苦压制', desc: '每级 +12% 治疗、+15% 回蓝并 -12% 仇恨。' },
+  cl_cap_power_infusion: { name: '终极奥义·能量灌注', desc: '大招强化：+20% 智力、+20% 治疗与 +20% 回蓝。' },
+  cl_searing: { name: '灼热圣光', desc: '每级 +8% 神圣伤害。' },
+  cl_zeal: { name: '圣光狂热', desc: '每级 +5% 暴击与 +6% 伤害。' },
+  cl_wrath: { name: '黎明之怒', desc: '每级 +16% 伤害与 +10% 法力回复。' },
+  cl_penance: { name: '烈阳苦修', desc: '每级 +14% 伤害、+10% 治疗与 +6% 暴击。' },
+  cl_cap_archangel: { name: '终极奥义·大天使降临', desc: '大招强化：+26% 伤害、+18% 治疗与 +12% 暴击。' },
+
+  // === 奥术法师 (15) ===
+  ar_ignite: { name: '烈焰点燃', desc: '每级 +6% 法术伤害。' },
+  ar_critical_mass: { name: '临界火焰', desc: '每级 +5% 法术暴击几率。' },
+  ar_combustion: { name: '烈阳燃烧', desc: '每级 +15% 法术伤害与 +6% 暴击。' },
+  ar_living_bomb: { name: '活体耀斑', desc: '每级 +14% 法术伤害与 +10% 智力。' },
+  ar_cap_meteor: { name: '终极奥义·灭世炎爆', desc: '大招强化：+28% 法伤、+14% 暴击并强化【炎爆术】。' },
+  ar_ice_shards: { name: '寒冰碎片', desc: '每级 +5% 法术伤害与 +3% 暴击。' },
+  ar_winter_chill: { name: '深冬之寒', desc: '每级 +8% 智力。' },
+  ar_shatter: { name: '碎冰精通', desc: '每级 +10% 暴击与 +10% 法术伤害。' },
+  ar_arctic_winds: { name: '极地寒风', desc: '每级 +14% 法术伤害与 +12% 耐力。' },
+  ar_cap_deep_freeze: { name: '终极奥义·冰川风暴', desc: '大招强化：+25% 法伤、+18% 暴击并强化【暴风雪】。' },
+  ar_subtlety: { name: '奥术精妙', desc: '每级 -12% 仇恨制造（防止法师 OT！）。' },
+  ar_mind: { name: '奥术心智', desc: '每级 +12% 法力回复与 +6% 智力。' },
+  ar_power: { name: '奥术强化', desc: '每级 +18% 法术伤害。' },
+  ar_ley_surge: { name: '魔网奔涌', desc: '每级 +15% 智力与 +18% 法力回复。' },
+  ar_cap_arcane_surge: { name: '终极奥义·星界奇点', desc: '大招强化：+26% 法伤、+25% 回蓝并 -20% 仇恨。' },
+
+  // === 暗影刺客 (15) ===
+  sb_malice: { name: '恶意刺杀', desc: '每级 +4% 近战暴击几率。' },
+  sb_lethality: { name: '致命毒刃', desc: '每级 +7% 造成伤害。' },
+  sb_cold_blood: { name: '冷血处决', desc: '每级 +12% 暴击与 +12% 伤害。' },
+  sb_seal_fate: { name: '封印命运', desc: '每级 +14% 敏捷与 +8% 暴击几率。' },
+  sb_cap_vendetta: { name: '终极奥义·猩红宿敌', desc: '大招强化：+28% 伤害、+16% 暴击并强化【剔骨】。' },
+  sb_precision: { name: '双刃精准', desc: '每级 +7% 敏捷。' },
+  sb_aggression: { name: '剑刃节奏', desc: '每级 +6% 伤害与 +4% 耐力。' },
+  sb_adrenaline: { name: '冲动锋芒', desc: '每级 +14% 敏捷与 +10% 伤害。' },
+  sb_steel_flurry: { name: '钢铁旋风', desc: '每级 +16% 伤害与 +10% 护甲。' },
+  sb_cap_killing_spree: { name: '终极奥义·杀戮盛宴', desc: '大招强化：+26% 伤害、+18% 敏捷并强化【剑刃乱舞】。' },
+  sb_sleight: { name: '灵巧之手', desc: '每级 -12% 仇恨制造。' },
+  sb_elusiveness: { name: '暗影斗篷', desc: '每级 +8% 敏捷与 +10% 护甲。' },
+  sb_premed: { name: '暗影宗师', desc: '每级 +15% 伤害与 -15% 仇恨。' },
+  sb_shadow_step: { name: '暗影步法', desc: '每级 +15% 敏捷与 +10% 暴击几率。' },
+  sb_cap_shadow_dance: { name: '终极奥义·暗影之舞', desc: '大招强化：+28% 伤害、+15% 暴击并 -25% 仇恨。' },
+
+  // === 荒野游侠 (15) ===
+  ws_lethal_shots: { name: '致命射击', desc: '每级 +4% 暴击与 +4% 伤害。' },
+  ws_mortal_shots: { name: '致死箭术', desc: '每级 +8% 远程伤害。' },
+  ws_trueshot: { name: '强击光环专精', desc: '每级 +14% 伤害与 +10% 敏捷。' },
+  ws_sniper_focus: { name: '神射手专注', desc: '每级 +14% 敏捷与 +9% 暴击几率。' },
+  ws_cap_starfall_volley: { name: '终极奥义·星落齐射', desc: '大招强化：+28% 伤害、+15% 暴击并强化【瞄准射击】。' },
+  ws_endurance: { name: '野性羁绊', desc: '每级 +7% 耐力与 +5% 敏捷。' },
+  ws_ferocity: { name: '凶暴野性', desc: '每级 +5% 暴击与 +6% 伤害。' },
+  ws_bestial_wrath: { name: '狂野怒火', desc: '每级 +16% 伤害与 +8% 耐力。' },
+  ws_alpha_call: { name: '狼群领袖', desc: '每级 +15% 敏捷与 +12% 伤害。' },
+  ws_cap_stampede: { name: '终极奥义·万兽奔腾', desc: '大招强化：+26% 伤害、+16% 耐力并强化【急速射击】。' },
+  ws_pathfinding: { name: '寻路游侠', desc: '每级 +8% 敏捷并 -10% 仇恨。' },
+  ws_savage_strikes: { name: '鹰眼洞察', desc: '每级 +5% 暴击与 +10% 护甲。' },
+  ws_wyvern_mastery: { name: '荒野猎魂', desc: '每级 +15% 敏捷与 +10% 暴击。' },
+  ws_black_arrow: { name: '蚀骨黑箭', desc: '每级 +16% 伤害并 -15% 仇恨。' },
+  ws_cap_explosive_shot: { name: '终极奥义·爆裂箭雨', desc: '大招强化：+26% 伤害、+18% 敏捷并 -20% 仇恨。' },
 };
 
 export const PRESET_ZH: Record<string, { name: string; desc: string }> = {
@@ -1233,6 +1404,14 @@ export const PRESET_ZH: Record<string, { name: string; desc: string }> = {
   speed_aoe_farm: {
     name: '极速群攻刷怪',
     desc: '优先暴风雪、剑刃乱舞、雷霆一击与惩击，最大化清波速度。',
+  },
+  aoe_farm_speed: {
+    name: '极速群攻刷怪',
+    desc: '最大化奉献、雷霆一击、暴风雪、多重射击与剑刃乱舞清怪速度。',
+  },
+  classic_cc_threat_control: {
+    name: '经典控场与仇恨控制',
+    desc: '正宗 60 年代 5 人本纪律：副怪变羊/闷棍/冰冻控场、坦克切目标补仇恨、治疗分诊防过量、佯攻/渐隐/假死控仇。',
   },
 };
 
@@ -1253,29 +1432,41 @@ export const NAMED_ITEM_ZH: Record<string, { name: string; procDesc?: string }> 
     name: '旭日之心权杖',
     procDesc: '施放快速治疗时有 25% 几率免费附赠一层恢复效果。',
   },
+  'Silverwind Recurve Bow': {
+    name: '银风反曲神弓',
+    procDesc: '被动：所有远程攻击暴击几率提高 8%。',
+  },
+  'Dawnshire Lighthammer': {
+    name: '黎明郡圣光战锤',
+    procDesc: '被动：神圣仇恨提高 16%，全暴击几率提高 5%。',
+  },
   "Vaelen's Chrono-Signet": {
     name: '维伦的时光徽戒',
     procDesc: '被动：所有攻击与法术暴击几率提高 6%。',
   },
   'Sulfuras Emberhammer': {
     name: '萨弗拉斯·炎魔战锤',
-    procDesc: '被动：仇恨与暴击大幅增强，挥击凝聚熔火之怒。',
+    procDesc: '被动：全暴击几率提高 7%，所有仇恨制造提高 16%。',
   },
   'Frostmaw Scaleblade': {
     name: '霜喉龙鳞剑',
-    procDesc: '被动：全攻击与法术暴击几率 +8%。',
+    procDesc: '被动：全攻击与法术暴击几率提高 8%。',
   },
   'Hakkaris Soul-Idol': {
     name: '哈卡里斯的灵魂神像',
-    procDesc: '被动：所有攻击与法术暴击几率 +7%。',
+    procDesc: '被动：所有攻击与法术暴击几率提高 7%。',
+  },
+  'Dawnshire Marshal Signet': {
+    name: '黎明元帅徽记',
+    procDesc: '被动：所有技能制造的仇恨提高 18%。',
   },
   'Sunspire Vanguard Signet': {
     name: '旭日先锋军徽记',
-    procDesc: '被动：所有仇恨制造提高 18%。',
+    procDesc: '被动：所有技能制造的仇恨提高 18%。',
   },
   'Ironforge Runed Aegis': {
     name: '铁炉符文圣盾',
-    procDesc: '被动：所有仇恨制造提高 20%。',
+    procDesc: '被动：所有技能制造的仇恨提高 20%。',
   },
   'Obsidian Heart Pendant': {
     name: '黑曜之心吊坠',
@@ -1285,53 +1476,157 @@ export const NAMED_ITEM_ZH: Record<string, { name: string; procDesc?: string }> 
     name: '银色黎明大法杖',
     procDesc: '施放火球术时有 22% 几率瞬间免费掷出一发炎爆术。',
   },
+  'Goldbrook Marshal Broadsword': { name: '闪金元帅阔剑' },
+  'Abbey Lantern Greatstaff': { name: '修道院圣灯法杖' },
+  'Shire-Watcher Recurve Bow': { name: '郡境守望反曲弓' },
+  'Runed Astral Staff': { name: '符文星界法杖' },
+  'Dawncrest Crusader Maul': { name: '黎明纹章十字军重锤' },
+  'Ironcove Twin Fang': { name: '铁湾双牙匕首' },
+  'Gilded Dirk': { name: '镀金刺客短刃' },
+  'Sunforged Chestplate': { name: '旭日锻造胸甲' },
 };
 
 const WORD_ZH: Record<string, string> = {
-  Chipped: '破损的',
-  Worn: '陈旧的',
-  Cracked: '裂纹的',
-  Rusty: '生锈的',
-  Sturdy: '坚固的',
+  // Prefixes
+  Chipped: '破损',
+  Worn: '陈旧',
+  Cracked: '裂纹',
+  Rusty: '生锈',
+  Rusted: '锈蚀',
+  Tattered: '残破',
+  Sturdy: '坚固',
   Ironbound: '铁箍',
-  Tempered: '淬火',
+  Tempered: '精炼',
+  Woven: '精织',
+  Forged: '锻钢',
   Gilded: '镀金',
-  Sunforged: '旭日铸造',
+  Goldbrook: '闪金',
+  Ironcove: '铁湾',
+  Dawnshire: '黎明',
+  Sunforged: '旭日',
+  "Highlord's": '大领主',
+  Runebound: '符文秘铸',
+  Runeforged: '符文锻造',
+  Radiant: '辉光',
+  Obsidian: '黑曜',
   Runed: '符文',
   Astral: '星界',
   Dragonslayer: '屠龙',
+  // Starter prefixes
+  Starter: '新兵',
+  Recruit: '见习',
+  "Recruit's": '见习',
+  "Squire's": '侍从',
+  "Acolyte's": '侍僧',
+  "Apprentice's": '学徒',
+  "Initiate's": '初阶',
+  Apprentice: '学徒',
+  Novice: '初心',
+  Training: '训练',
+  Oaken: '橡木',
+  Oak: '橡木',
+  Ashwood: '梣木',
+  Twin: '双锋',
+  // Descriptors & compound words
+  Dawn: '黎明',
+  'Dawn-Hammer': '黎明战锤',
+  Dawnbreaker: '破晓',
+  Dawnmace: '黎明权锤',
+  Nightsteel: '夜钢',
+  Silverpine: '银松',
+  Silverband: '银纹',
+  Kite: '鸢尾',
+  Luminous: '辉光',
+  Parrying: '格挡',
+  Ranger: '游侠',
+  Ironcrest: '铁冠',
+  Ironclad: '铁甲',
+  Sunweave: '日纹',
+  Shadowstalker: '影行者',
+  Lioncrest: '雄狮',
+  Mooncloth: '月布',
+  Outrider: '斥候',
+  Royal: '皇家',
+  Guard: '近卫',
+  Starweaver: '织星',
+  Mistwalker: '雾行者',
+  Bastion: '壁垒',
+  Starlight: '星辉',
+  Duskhide: '暮皮',
+  Steelgrip: '钢握',
+  Spellweaver: '织法',
+  Quickstrike: '疾袭',
+  Acolyte: '侍僧',
+  Tracker: '追踪者',
+  Vanguard: '先锋',
+  Nightrunner: '夜奔',
+  Citadel: '王城',
+  Sanctum: '圣殿',
+  Silentstep: '静步',
+  Sunstone: '太阳石',
+  Marshal: '元帅',
+  Abbey: '修道院',
+  Lantern: '圣灯',
+  Greatstaff: '大法杖',
+  'Shire-Watcher': '郡境守望',
+  Dawncrest: '黎明纹章',
+  Crusader: '十字军',
+  Maul: '重锤',
+  Fang: '毒牙',
+  // Base item nouns
+  Broadblade: '阔刃剑',
   Broadsword: '阔剑',
   Longsword: '长剑',
+  Stave: '长杖',
   Staff: '法杖',
   Scepter: '权杖',
   Dagger: '匕首',
   Dirk: '短刃',
-  Shield: '盾牌',
-  Bulwark: '壁垒',
-  Tome: '圣典',
-  Helm: '头盔',
-  Cowl: '兜帽',
-  Chestplate: '胸甲',
-  Vestments: '法袍',
-  Jerkin: '皮甲',
-  Gauntlets: '护手',
-  Gloves: '手套',
-  Greaves: '护腿',
-  Trousers: '长裤',
-  Signet: '印戒',
-  Talisman: '护符',
-  Medallion: '徽章',
-  Starter: '新兵',
-  Recruit: '见习',
-  Apprentice: '学徒',
-  Novice: '初心',
-  Training: '训练',
-  Buckler: '圆盾',
-  Warhammer: '战锤',
+  Stiletto: '刺剑',
+  Hammer: '战锤',
+  Warhammer: '重战锤',
   Longbow: '长弓',
   Shortbow: '短弓',
   Recurve: '反曲弓',
+  Bow: '猎弓',
+  Quiver: '箭袋',
+  Shield: '盾牌',
+  Buckler: '圆盾',
+  Bulwark: '塔盾',
+  Tome: '圣典',
   Libram: '圣契',
+  Helm: '头盔',
+  Cowl: '法帽',
+  Hood: '兜帽',
+  Pauldrons: '重护肩',
+  Mantle: '披肩',
+  Spaulders: '轻护肩',
+  Cloak: '披风',
+  Drape: '长披肩',
+  Cape: '斗篷',
+  Breastplate: '胸甲',
+  Chestplate: '重胸甲',
+  Vestments: '圣袍',
+  Tunic: '皮甲衣',
+  Jerkin: '皮甲',
+  Gauntlets: '铁护手',
+  Gloves: '手套',
+  Grips: '皮护手',
+  Girdle: '重腰带',
+  Sash: '丝腰带',
+  Belt: '束带',
+  Greaves: '铁护腿',
+  Trousers: '布长裤',
+  Leggings: '皮护腿',
+  Sabatons: '板甲战靴',
+  Slippers: '法履',
+  Boots: '皮靴',
+  Signet: '印戒',
+  Ring: '指环',
+  Band: '秘环',
+  Emblem: '纹章',
+  Talisman: '护符',
+  Medallion: '勋章',
 };
 
 const SUFFIX_ZH: Record<string, string> = {
@@ -1339,19 +1634,26 @@ const SUFFIX_ZH: Record<string, string> = {
   'of the Owl': '枭兽之',
   'of the Tiger': '猛虎之',
   'of the Eagle': '雄鹰之',
+  'of the Falcon': '猎隼之',
   'of the Gorilla': '巨猿之',
 };
 
-export function localizeItemName(lang: Locale, item: GeneratedItem): string {
-  const baseName = item.name;
+export function localizeItemName(lang: Locale, item: Pick<GeneratedItem, 'name' | 'upgradeLevel' | 'slot'>): string {
+  const rawName = item.name;
   const upgradeTag = (item.upgradeLevel ?? 0) > 0 ? ` +${item.upgradeLevel}` : '';
-  if (lang === 'en') return `${baseName}${upgradeTag}`;
+  if (lang === 'en') return `${rawName}${upgradeTag}`;
 
-  if (NAMED_ITEM_ZH[baseName]) {
-    return `${NAMED_ITEM_ZH[baseName].name}${upgradeTag}`;
+  // Normalize curly apostrophes so Highlord’s === Highlord's
+  const normalized = rawName.replace(/[’‘]/g, "'").trim();
+
+  if (NAMED_ITEM_ZH[rawName]) {
+    return `${NAMED_ITEM_ZH[rawName].name}${upgradeTag}`;
+  }
+  if (NAMED_ITEM_ZH[normalized]) {
+    return `${NAMED_ITEM_ZH[normalized].name}${upgradeTag}`;
   }
 
-  let working = baseName;
+  let working = normalized;
   let zhSuffix = '';
   for (const [enSuf, zhS] of Object.entries(SUFFIX_ZH)) {
     if (working.endsWith(enSuf)) {
@@ -1360,19 +1662,56 @@ export function localizeItemName(lang: Locale, item: GeneratedItem): string {
       break;
     }
   }
+
   const translatedWords = working
     .split(/\s+/)
-    .map((w) => WORD_ZH[w] ?? w)
+    .map((w) => {
+      if (WORD_ZH[w]) return WORD_ZH[w];
+      // Handle hyphenated words safely
+      if (w.includes('-')) {
+        return w
+          .split('-')
+          .map((part) => WORD_ZH[part] ?? '')
+          .join('');
+      }
+      return '';
+    })
     .join('');
-  return `${zhSuffix}${translatedWords}${upgradeTag}`;
+
+  // Zero-Latin guarantee: strip any stray ASCII letters and fallback to clean slot name if empty
+  const cleanZh = `${zhSuffix}${translatedWords}`.replace(/[A-Za-z'’-]+/g, '').trim();
+  const finalName = cleanZh.length >= 2 ? cleanZh : `秘铸${localizeSlot('zh', item.slot)}`;
+  return `${finalName}${upgradeTag}`;
 }
 
-export function localizeItemProc(lang: Locale, item: GeneratedItem): string {
+export function localizeItemProc(lang: Locale, item: Pick<GeneratedItem, 'name' | 'proc'>): string {
   if (!item.proc) return '';
-  if (lang === 'zh' && NAMED_ITEM_ZH[item.name]?.procDesc) {
-    return NAMED_ITEM_ZH[item.name].procDesc!;
+  if (lang === 'zh') {
+    const normalized = item.name.replace(/[’‘]/g, "'").trim();
+    const mapped = NAMED_ITEM_ZH[item.name]?.procDesc ?? NAMED_ITEM_ZH[normalized]?.procDesc;
+    if (mapped) return mapped;
+    // Generic fallback translation for any proc effects
+    const parts: string[] = [];
+    if (item.proc.threatBonusPct) parts.push(`仇恨制造 +${item.proc.threatBonusPct}%`);
+    if (item.proc.critBonusPct) parts.push(`全暴击几率 +${item.proc.critBonusPct}%`);
+    if (item.proc.bonusEnergy) parts.push(`触发返还 ${item.proc.bonusEnergy} 点能量`);
+    if (parts.length > 0) return `被动特效：${parts.join('，')}。`;
+    return '史诗秘法触发特效。';
   }
   return item.proc.description;
+}
+
+export function localizeFactionRelic(
+  lang: Locale,
+  relic: { name: string; slot: EquipSlot; proc: { description: string; threatBonusPct?: number; critBonusPct?: number } },
+): { name: string; procDesc: string } {
+  if (lang === 'en') {
+    return { name: relic.name, procDesc: relic.proc.description };
+  }
+  return {
+    name: localizeItemName('zh', { name: relic.name, slot: relic.slot }),
+    procDesc: localizeItemProc('zh', { name: relic.name, proc: { id: 'relic', chance: 1, ...relic.proc } }),
+  };
 }
 
 export const ENCHANT_LOCALE: Record<string, { en: { name: string; desc: string }; zh: { name: string; desc: string } }> = {

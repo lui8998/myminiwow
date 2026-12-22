@@ -120,13 +120,19 @@ export const EndgameSiegeAndAuctionModal: React.FC = () => {
                       </div>
                       <div className="mt-2.5 space-y-1 text-[11px] font-mono-nums text-[#a59d8b]">
                         <div>
-                          {lang === 'zh' ? '推荐等级' : 'Rec. Level'}: Lv.{inv.recommendedLevel}
+                          {lang === 'zh'
+                            ? `推荐等级：${inv.recommendedLevel}级`
+                            : `Rec. Level: Lv.${inv.recommendedLevel}`}
                         </div>
                         <div>
-                          {lang === 'zh' ? '城门耐久' : 'Gate HP'}: {inv.gateMaxHp.toLocaleString()} (Armor {inv.gateArmor})
+                          {lang === 'zh'
+                            ? `城门耐久：${inv.gateMaxHp.toLocaleString()}（护甲 ${inv.gateArmor}）`
+                            : `Gate HP: ${inv.gateMaxHp.toLocaleString()} (Armor ${inv.gateArmor})`}
                         </div>
                         <div className="text-[#fde047]">
-                          +{inv.rewardGold}g · +{inv.rewardDust} Dust · +{inv.rewardFuelCells} Fuel
+                          {lang === 'zh'
+                            ? `+${inv.rewardGold}金 · +${inv.rewardDust}奥术之尘 · +${inv.rewardFuelCells}蓝铁燃料`
+                            : `+${inv.rewardGold}g · +${inv.rewardDust} Dust · +${inv.rewardFuelCells} Fuel`}
                         </div>
                       </div>
                     </div>
@@ -192,7 +198,9 @@ export const EndgameSiegeAndAuctionModal: React.FC = () => {
                       className="rounded bg-[#131722] border border-white/12 p-3"
                     >
                       <div className="text-xs font-bold text-[#e9d5ff]">
-                        {lang === 'zh' ? def.nameZh : def.name} (Lv.+{def.minKeystoneLevel})
+                        {lang === 'zh'
+                          ? `${def.nameZh} (+${def.minKeystoneLevel}层激活)`
+                          : `${def.name} (Lv.+${def.minKeystoneLevel})`}
                       </div>
                       <p className="text-[11px] text-[#b4ab97] mt-1">
                         {lang === 'zh' ? def.descriptionZh : def.description}

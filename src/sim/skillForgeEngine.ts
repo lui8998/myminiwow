@@ -468,7 +468,7 @@ export function createDefaultForgedBlueprints(classId: ClassId): ForgedSkillBlue
   const defaultsByClass: Record<ClassId, ForgedSkillBlueprint> = {
     DAWNBRINGER: {
       slotIndex: 0,
-      name: 'Sunfire Judgement',
+      name: '日炎圣裁',
       delivery: 'MELEE_STRIKE',
       school: 'HOLY',
       runeIds: ['rune_radiant_mend', 'rune_mana_conduit'],
@@ -476,7 +476,7 @@ export function createDefaultForgedBlueprints(classId: ClassId): ForgedSkillBlue
     },
     VANGUARD: {
       slotIndex: 0,
-      name: 'Seismic Cleave',
+      name: '震地顺劈',
       delivery: 'GROUND_NOVA_AOE',
       school: 'PHYSICAL',
       runeIds: ['rune_sunder_armor', 'rune_vanguard_threat'],
@@ -484,7 +484,7 @@ export function createDefaultForgedBlueprints(classId: ClassId): ForgedSkillBlue
     },
     CLERIC: {
       slotIndex: 0,
-      name: 'Dawnlight Nova',
+      name: '黎明新星',
       delivery: 'HOLY_MEND_OR_WARD',
       school: 'HOLY',
       runeIds: ['rune_aegis_ward', 'rune_efficiency'],
@@ -492,7 +492,7 @@ export function createDefaultForgedBlueprints(classId: ClassId): ForgedSkillBlue
     },
     ARCANIST: {
       slotIndex: 0,
-      name: 'Glacial Lance',
+      name: '冰川长枪',
       delivery: 'PROJECTILE_BOLT',
       school: 'FROST',
       runeIds: ['rune_glacial_chill', 'rune_precision_edge'],
@@ -500,7 +500,7 @@ export function createDefaultForgedBlueprints(classId: ClassId): ForgedSkillBlue
     },
     SHADOWBLADE: {
       slotIndex: 0,
-      name: 'Crimson Rupture',
+      name: '猩红割裂',
       delivery: 'MELEE_STRIKE',
       school: 'SHADOW',
       runeIds: ['rune_shadow_bleed', 'rune_executioner'],
@@ -508,7 +508,7 @@ export function createDefaultForgedBlueprints(classId: ClassId): ForgedSkillBlue
     },
     WILDSTALKER: {
       slotIndex: 0,
-      name: 'Frostfang Volley',
+      name: '霜牙箭雨',
       delivery: 'GROUND_NOVA_AOE',
       school: 'FROST',
       runeIds: ['rune_glacial_chill', 'rune_quickened_weave'],
@@ -520,7 +520,7 @@ export function createDefaultForgedBlueprints(classId: ClassId): ForgedSkillBlue
     defaultsByClass[classId],
     {
       slotIndex: 1,
-      name: 'Arcane Breaker',
+      name: '奥术碎裂',
       delivery: 'PROJECTILE_BOLT',
       school: 'ARCANE',
       runeIds: ['rune_arcane_resonance'],

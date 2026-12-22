@@ -223,6 +223,13 @@ self.onmessage = (event: MessageEvent<WorkerCommand>) => {
       break;
     }
 
+    case 'WARHORN_REGROUP': {
+      const evs: SimEvent[] = [];
+      engine.triggerWarhornRegroup(evs);
+      emitSnapshot(evs);
+      break;
+    }
+
     case 'UPDATE_GAMBITS':
       engine.updateGambits(cmd.unitId, cmd.gambits);
       emitSnapshot([]);
@@ -242,6 +249,26 @@ self.onmessage = (event: MessageEvent<WorkerCommand>) => {
       engine.equipBestForHero(cmd.unitId);
       emitSnapshot([]);
       break;
+
+    case 'EQUIP_BEST_ALL':
+      engine.equipBestForAllParty();
+      emitSnapshot([]);
+      postMsg({ type: 'SAVE_DATA', state: engine.serialize(Date.now()) });
+      break;
+
+    case 'CRAFT_PROFESSION_GEAR':
+      engine.craftProfessionGear(cmd.profession, cmd.heroId);
+      emitSnapshot([]);
+      postMsg({ type: 'SAVE_DATA', state: engine.serialize(Date.now()) });
+      break;
+
+    case 'GATHER_ZONE_ECOLOGY': {
+      const evs: SimEvent[] = [];
+      engine.gatherZoneEcologyNode(cmd.zoneId, cmd.nodeKind, evs);
+      emitSnapshot(evs);
+      postMsg({ type: 'SAVE_DATA', state: engine.serialize(Date.now()) });
+      break;
+    }
 
     case 'SALVAGE_ITEM':
       engine.salvageItem(cmd.itemId);
@@ -581,6 +608,46 @@ self.onmessage = (event: MessageEvent<WorkerCommand>) => {
     case 'CALL_FELLOW_ASSIST': {
       const evs: SimEvent[] = [];
       engine.callFellowAssist(cmd.fellowId, evs);
+      emitSnapshot(evs);
+      break;
+    }
+
+    case 'SET_WAVE_PACING_CONFIG': {
+      const evs: SimEvent[] = [];
+      engine.setWavePacingConfig(
+        { wavesPerRespite: cmd.wavesPerRespite, autoAdvance: cmd.autoAdvance },
+        evs,
+      );
+      emitSnapshot(evs);
+      postMsg({ type: 'SAVE_DATA', state: engine.serialize(Date.now()) });
+      break;
+    }
+
+    case 'SOUND_NEXT_WAVE_HORN': {
+      const evs: SimEvent[] = [];
+      engine.soundNextWaveHorn(evs);
+      emitSnapshot(evs);
+      postMsg({ type: 'SAVE_DATA', state: engine.serialize(Date.now()) });
+      break;
+    }
+
+    case 'ENTER_CAMP_RESPITE_NOW': {
+      const evs: SimEvent[] = [];
+      engine.enterCampRespiteNow(evs);
+      emitSnapshot(evs);
+      break;
+    }
+
+    case 'PICK_WAVE_SHRINE_BUFF': {
+      const evs: SimEvent[] = [];
+      engine.pickWaveShrineBuff(cmd.buffId, evs);
+      emitSnapshot(evs);
+      break;
+    }
+
+    case 'SET_WARBAND_STANCE': {
+      const evs: SimEvent[] = [];
+      engine.setWarbandStance(cmd.stance, evs);
       emitSnapshot(evs);
       break;
     }

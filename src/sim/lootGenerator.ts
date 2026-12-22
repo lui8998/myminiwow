@@ -27,7 +27,22 @@ export const RARITY_COLORS: Record<Rarity, string> = {
   LEGENDARY: '#ff8000',
 };
 
-const SLOTS: EquipSlot[] = ['MainHand', 'OffHand', 'Head', 'Chest', 'Hands', 'Legs', 'Trinket'];
+export const ALL_EQUIP_SLOTS: EquipSlot[] = [
+  'MainHand',
+  'OffHand',
+  'Head',
+  'Shoulders',
+  'Cloak',
+  'Chest',
+  'Hands',
+  'Waist',
+  'Legs',
+  'Feet',
+  'Ring',
+  'Trinket',
+];
+
+const SLOTS: EquipSlot[] = ALL_EQUIP_SLOTS;
 
 const UNCOMMON_SUFFIXES: Array<{
   name: string;
@@ -63,6 +78,16 @@ const BASE_NAMES_BY_SLOT: Record<
     { name: 'Sunweave Cowl', style: 'ARMOR', preferredClasses: ['CLERIC', 'ARCANIST'] },
     { name: 'Shadowstalker Hood', style: 'ARMOR', preferredClasses: ['SHADOWBLADE', 'WILDSTALKER'] },
   ],
+  Shoulders: [
+    { name: 'Lioncrest Pauldrons', style: 'ARMOR', preferredClasses: ['VANGUARD', 'DAWNBRINGER'] },
+    { name: 'Mooncloth Mantle', style: 'ARMOR', preferredClasses: ['CLERIC', 'ARCANIST'] },
+    { name: 'Outrider Spaulders', style: 'ARMOR', preferredClasses: ['SHADOWBLADE', 'WILDSTALKER'] },
+  ],
+  Cloak: [
+    { name: 'Royal Guard Cloak', style: 'ARMOR', preferredClasses: ['VANGUARD', 'DAWNBRINGER'] },
+    { name: 'Starweaver Drape', style: 'ARMOR', preferredClasses: ['CLERIC', 'ARCANIST'] },
+    { name: 'Mistwalker Cape', style: 'ARMOR', preferredClasses: ['SHADOWBLADE', 'WILDSTALKER'] },
+  ],
   Chest: [
     { name: 'Bastion Breastplate', style: 'ARMOR', preferredClasses: ['VANGUARD', 'DAWNBRINGER'] },
     { name: 'Starlight Vestments', style: 'ARMOR', preferredClasses: ['CLERIC', 'ARCANIST'] },
@@ -73,10 +98,32 @@ const BASE_NAMES_BY_SLOT: Record<
     { name: 'Spellweaver Gloves', style: 'ARMOR', preferredClasses: ['CLERIC', 'ARCANIST'] },
     { name: 'Quickstrike Grips', style: 'ARMOR', preferredClasses: ['SHADOWBLADE', 'WILDSTALKER'] },
   ],
+  Waist: [
+    { name: 'Ironclad Girdle', style: 'ARMOR', preferredClasses: ['VANGUARD', 'DAWNBRINGER'] },
+    { name: 'Acolyte Sash', style: 'ARMOR', preferredClasses: ['CLERIC', 'ARCANIST'] },
+    { name: 'Tracker Belt', style: 'ARMOR', preferredClasses: ['SHADOWBLADE', 'WILDSTALKER'] },
+  ],
   Legs: [
     { name: 'Vanguard Greaves', style: 'ARMOR', preferredClasses: ['VANGUARD', 'DAWNBRINGER'] },
     { name: 'Astral Trousers', style: 'ARMOR', preferredClasses: ['CLERIC', 'ARCANIST'] },
     { name: 'Nightrunner Leggings', style: 'ARMOR', preferredClasses: ['SHADOWBLADE', 'WILDSTALKER'] },
+  ],
+  Feet: [
+    { name: 'Citadel Sabatons', style: 'ARMOR', preferredClasses: ['VANGUARD', 'DAWNBRINGER'] },
+    { name: 'Sanctum Slippers', style: 'ARMOR', preferredClasses: ['CLERIC', 'ARCANIST'] },
+    { name: 'Silentstep Boots', style: 'ARMOR', preferredClasses: ['SHADOWBLADE', 'WILDSTALKER'] },
+  ],
+  Ring: [
+    {
+      name: 'Goldbrook Signet',
+      style: 'TRINKET',
+      preferredClasses: ['DAWNBRINGER', 'VANGUARD', 'CLERIC', 'ARCANIST', 'SHADOWBLADE', 'WILDSTALKER'],
+    },
+    {
+      name: 'Silverband Ring',
+      style: 'TRINKET',
+      preferredClasses: ['DAWNBRINGER', 'VANGUARD', 'CLERIC', 'ARCANIST', 'SHADOWBLADE', 'WILDSTALKER'],
+    },
   ],
   Trinket: [
     {
@@ -208,9 +255,24 @@ export function generateLootItem(
     stats.stamina = Math.max(stats.stamina ?? 0, Math.round(budget * 0.75));
   }
 
-  if (slot === 'Head' || slot === 'Chest' || slot === 'Hands' || slot === 'Legs' || slot === 'OffHand') {
-    const armorBase = slot === 'OffHand' && baseDef.style === 'SHIELD' ? 38 : 18;
-    stats.armor = Math.round((armorBase + ilvl * 7.5) * rarityMult[rarity]);
+  if (
+    slot === 'Head' ||
+    slot === 'Shoulders' ||
+    slot === 'Cloak' ||
+    slot === 'Chest' ||
+    slot === 'Hands' ||
+    slot === 'Waist' ||
+    slot === 'Legs' ||
+    slot === 'Feet' ||
+    slot === 'OffHand'
+  ) {
+    const armorBase =
+      slot === 'OffHand' && baseDef.style === 'SHIELD'
+        ? 38
+        : slot === 'Chest' || slot === 'Legs'
+        ? 22
+        : 14;
+    stats.armor = Math.round((armorBase + ilvl * 6.5) * rarityMult[rarity]);
   }
 
   const weaponDamage =
@@ -342,5 +404,109 @@ export function createStarterShield(): GeneratedItem {
     goldValue: 4,
     dustValue: 1,
     visualStyle: 'SHIELD',
+  };
+}
+
+/**
+ * Equips every newly enlisted hero in a complete, dignified 12-slot Goldbrook Guard
+ * Starter Uniform so heroes NEVER enter combat bare-chested or naked, while keeping
+ * Lv 1 offensive TTK strictly authentic.
+ */
+export function createStarterUniform(classId: ClassId): Partial<Record<EquipSlot, GeneratedItem>> {
+  const isPlate = classId === 'DAWNBRINGER' || classId === 'VANGUARD';
+  const isCloth = classId === 'CLERIC' || classId === 'ARCANIST';
+  const armorTier = isPlate ? 12 : isCloth ? 5 : 8;
+
+  const offHand: GeneratedItem = isPlate
+    ? createStarterShield()
+    : isCloth
+    ? {
+        id: `starter-${classId}-oh`,
+        name: 'Novice Luminous Libram',
+        slot: 'OffHand',
+        rarity: 'COMMON',
+        itemLevel: 1,
+        stats: { spirit: 2, stamina: 1 },
+        preferredClasses: [classId],
+        goldValue: 3,
+        dustValue: 1,
+        visualStyle: 'TRINKET',
+      }
+    : {
+        id: `starter-${classId}-oh`,
+        name: classId === 'WILDSTALKER' ? 'Recruit Ranger Quiver' : 'Recruit Parrying Stiletto',
+        slot: 'OffHand',
+        rarity: 'COMMON',
+        itemLevel: 1,
+        stats: { stamina: 1, armor: 8 },
+        preferredClasses: [classId],
+        goldValue: 3,
+        dustValue: 1,
+        visualStyle: classId === 'WILDSTALKER' ? 'TRINKET' : 'DAGGER',
+      };
+
+  const makePiece = (
+    slot: EquipSlot,
+    name: string,
+    stats: Partial<PrimaryStats>,
+    visualStyle: GeneratedItem['visualStyle'] = 'ARMOR',
+  ): GeneratedItem => ({
+    id: `starter-${classId.toLowerCase()}-${slot.toLowerCase()}`,
+    name,
+    slot,
+    rarity: 'COMMON',
+    itemLevel: 1,
+    stats,
+    preferredClasses: [classId],
+    goldValue: 3,
+    dustValue: 1,
+    visualStyle,
+  });
+
+  return {
+    MainHand: createStarterWeapon(classId),
+    OffHand: offHand,
+    Head: makePiece(
+      'Head',
+      isPlate ? 'Recruit Ironcrest Helm' : isCloth ? 'Apprentice Sunweave Cowl' : 'Recruit Shadowstalker Hood',
+      { stamina: 1, armor: armorTier },
+    ),
+    Shoulders: makePiece(
+      'Shoulders',
+      isPlate ? 'Recruit Lioncrest Pauldrons' : isCloth ? 'Apprentice Mooncloth Mantle' : 'Recruit Outrider Spaulders',
+      { stamina: 1, armor: armorTier },
+    ),
+    Cloak: makePiece(
+      'Cloak',
+      isPlate ? 'Recruit Royal Guard Cloak' : isCloth ? 'Apprentice Starweaver Drape' : 'Recruit Mistwalker Cape',
+      { stamina: 1, armor: Math.round(armorTier * 0.7) },
+    ),
+    Chest: makePiece(
+      'Chest',
+      isPlate ? 'Recruit Bastion Breastplate' : isCloth ? 'Apprentice Starlight Vestments' : 'Recruit Duskhide Tunic',
+      { stamina: 2, armor: Math.round(armorTier * 1.5) },
+    ),
+    Hands: makePiece(
+      'Hands',
+      isPlate ? 'Recruit Steelgrip Gauntlets' : isCloth ? 'Apprentice Spellweaver Gloves' : 'Recruit Quickstrike Grips',
+      { stamina: 1, armor: Math.round(armorTier * 0.85) },
+    ),
+    Waist: makePiece(
+      'Waist',
+      isPlate ? 'Recruit Ironclad Girdle' : isCloth ? 'Apprentice Acolyte Sash' : 'Recruit Tracker Belt',
+      { stamina: 1, armor: Math.round(armorTier * 0.8) },
+    ),
+    Legs: makePiece(
+      'Legs',
+      isPlate ? 'Recruit Vanguard Greaves' : isCloth ? 'Apprentice Astral Trousers' : 'Recruit Nightrunner Leggings',
+      { stamina: 2, armor: Math.round(armorTier * 1.3) },
+    ),
+    Feet: makePiece(
+      'Feet',
+      isPlate ? 'Recruit Citadel Sabatons' : isCloth ? 'Apprentice Sanctum Slippers' : 'Recruit Silentstep Boots',
+      { stamina: 1, armor: Math.round(armorTier * 0.9) },
+    ),
+    Ring: makePiece('Ring', 'Recruit Goldbrook Signet', { stamina: 1, spirit: 1 }, 'TRINKET'),
+    Trinket: makePiece('Trinket', 'Novice Sunstone Emblem', { stamina: 1, armor: 8 }, 'TRINKET'),
   };
 }

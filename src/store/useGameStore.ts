@@ -1,9 +1,21 @@
 import { create } from 'zustand';
 import { spatialAudio } from '../art/SpatialAudioSynth';
 import { sfx } from '../audio/sfx';
-import { loadSavedLocale, saveLocale, t, type Locale } from '../i18n/locale';
-import type { BardingSlotId, MountId, PetSpeciesId } from '../sim/systems/mountsAndPetsEngine';
+import { loadSavedLocale, localizeItemName, saveLocale, t, type Locale } from '../i18n/locale';
+import {
+  loadSavedQualityPreset,
+  saveQualityPreset,
+  type GraphicsQualityPreset,
+} from '../renderer/qualityConfig';
+import {
+  PET_CATALOG,
+  type BardingSlotId,
+  type MountId,
+  type PetSpeciesId,
+} from '../sim/systems/mountsAndPetsEngine';
+import { RUN_SYNERGY_DEFS, WARBAND_STANCES, type WarbandStance } from '../sim/systems/playabilityEngine';
 import type { WarRigPartId, WarRigStationId } from '../sim/systems/siegeVehicleEngine';
+import type { WaveRespiteInterval, WaveShrineBuffId } from '../sim/systems/wavePacingEngine';
 import type { EngravingSlot, RuneId } from '../sim/titanRelicsEngine';
 import type {
   AutoSalvageThreshold,
@@ -50,6 +62,7 @@ export type HudModal =
 export type MeterTab = 'DPS' | 'HPS' | 'THREAT';
 
 const initialLocale: Locale = loadSavedLocale();
+const initialQualityPreset: GraphicsQualityPreset = loadSavedQualityPreset();
 
 /**
  * Mutable high-frequency bridge shared with the 60fps Three.js loop.
@@ -62,14 +75,54 @@ export const renderBridge = {
   screen: 'title' as GameScreen,
   selectedHeroId: 'hero-mc',
   lang: initialLocale as Locale,
+  qualityPreset: initialQualityPreset as GraphicsQualityPreset,
   moveRipple: null as { x: number; z: number; timeMs: number } | null,
+  cameraAzimuth: Math.PI / 4,
+  resetCameraPanToken: 0,
 };
 
 let workerInstance: Worker | null = null;
 let initialized = false;
+let lastHudCommitMs = 0;
+let pendingHudTimer: ReturnType<typeof setTimeout> | null = null;
+let lastHudSignature = '';
+
+function computeHudPrioritySignature(snap: SimSnapshot): string {
+  const wp = snap.wavePacing;
+  const pl = snap.playability;
+  return [
+    snap.mode,
+    snap.zoneId,
+    snap.dungeonId,
+    snap.paused ? 1 : 0,
+    snap.speedMultiplier,
+    snap.resurrectCountdownTicks > 0 ? 1 : 0,
+    snap.party.some((p) => p.isMainCharacter && p.hp <= 0) ? 1 : 0,
+    snap.inventory.length,
+    snap.gold,
+    snap.arcaneDust,
+    snap.manualControl.controlMode,
+    snap.manualControl.hardTargetId ?? '',
+    snap.warRig?.deployed ? 1 : 0,
+    snap.mountsAndPets?.stables.mounted ? 1 : 0,
+    wp?.inRespite ? 1 : 0,
+    wp?.currentWave ?? 0,
+    wp?.wavesPerRespite ?? 0,
+    wp?.autoAdvance ? 1 : 0,
+    wp?.activeBlessing ?? '',
+    pl?.stance ?? '',
+    pl?.feverTier ?? 0,
+    pl?.counterWindowTicks && pl.counterWindowTicks > 0 ? 1 : 0,
+    pl?.bounty?.id ?? '',
+    pl?.bounty?.progress ?? 0,
+    pl?.activeSynergies?.length ?? 0,
+  ].join('|');
+}
 
 function postWorker(cmd: WorkerCommand): void {
   if (workerInstance) {
+    // Any explicit user command marks next worker snapshot for immediate React HUD flush
+    lastHudCommitMs = 0;
     workerInstance.postMessage(cmd);
   }
 }
@@ -83,17 +136,31 @@ export interface GameStoreState {
   selectedHeroId: string;
   offlineReport: OfflineSummary | null;
   muted: boolean;
+  masterVolume: number;
   bulletTime: boolean;
+  qualityPreset: GraphicsQualityPreset;
   meterTab: MeterTab;
   hudCollapsed: boolean;
   lastSavedAt: number | null;
   exportedSaveString: string;
   importError: string | null;
   toastMessage: string | null;
+  realmBanner: {
+    kind:
+      | 'SILVER_RARE_ELITE'
+      | 'GOLDEN_GOBLIN'
+      | 'RUNIC_CHEST'
+      | 'CARAVAN_RESCUE'
+      | 'EPIC_LOOT'
+      | 'LEGENDARY_LOOT';
+    text: string;
+  } | null;
 
   boot: () => Promise<void>;
   setLang: (lang: Locale) => void;
   toggleLang: () => void;
+  setQualityPreset: (preset: GraphicsQualityPreset) => void;
+  toggleQualityPreset: () => void;
   startGame: () => void;
   createMainCharacter: (name: string, classId: ClassId) => void;
   swapCompanion: (slotIndex: number, companionId: string) => void;
@@ -123,6 +190,7 @@ export interface GameStoreState {
   setMeterTab: (tab: MeterTab) => void;
   toggleHudCollapsed: () => void;
   toggleMute: () => void;
+  setMasterVolume: (vol: number) => void;
   dismissOfflineReport: () => void;
 
   setZone: (zoneId: string) => void;
@@ -134,6 +202,12 @@ export interface GameStoreState {
   applyGambitPreset: (presetId: string) => void;
   equipItem: (unitId: string, itemId: string) => void;
   equipBest: (unitId: string) => void;
+  equipBestAll: () => void;
+  craftProfessionGear: (profession: 'BLACKSMITH' | 'JEWELCRAFT', heroId: string) => void;
+  gatherZoneEcology: (
+    zoneId: string,
+    nodeKind: 'ORE_HERB' | 'SIDE_QUEST' | 'HIDDEN_CHEST' | 'RARE_ELITE',
+  ) => void;
   salvageItem: (itemId: string) => void;
   salvageAll: () => void;
   setAutoSalvage: (threshold: AutoSalvageThreshold) => void;
@@ -165,6 +239,7 @@ export interface GameStoreState {
 
   // Gate 1: Hardcore Pacing
   triggerCampRest: () => void;
+  triggerWarhornRegroup: () => void;
   restAtTavern: (hours?: number) => void;
   repairAllEquipment: () => void;
   primeSoulstone: () => void;
@@ -204,6 +279,15 @@ export interface GameStoreState {
   sendRealmChat: (text: string) => void;
   callFellowAssist: (fellowId?: string) => void;
 
+  // Wave Pacing & Safe Campfire Respite
+  setWavePacingConfig: (cfg: { wavesPerRespite?: WaveRespiteInterval; autoAdvance?: boolean }) => void;
+  soundNextWaveHorn: () => void;
+  enterCampRespiteNow: () => void;
+  pickWaveShrineBuff: (buffId: WaveShrineBuffId) => void;
+
+  // High-Playability Tactical Stance
+  setWarbandStance: (stance: WarbandStance) => void;
+
   requestExportSave: () => void;
   importSaveString: (str: string) => boolean;
   resetProgress: () => Promise<void>;
@@ -228,13 +312,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   selectedHeroId: 'hero-mc',
   offlineReport: null,
   muted: false,
+  masterVolume: 0.72,
   bulletTime: false,
+  qualityPreset: initialQualityPreset,
   meterTab: 'DPS',
   hudCollapsed: false,
   lastSavedAt: null,
   exportedSaveString: '',
   importError: null,
   toastMessage: null,
+  realmBanner: null,
 
   boot: async () => {
     if (initialized) return;
@@ -264,6 +351,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         renderBridge.snapshot = msg.snapshot;
         renderBridge.lastSnapshotTimeMs = performance.now();
         spatialAudio.setEnvironment(msg.snapshot.mode === 'DUNGEON' ? 'DUNGEON_CAVE' : 'OPEN_SHIRE');
+        if (get().screen === 'playing' && !msg.snapshot.paused) {
+          const ambientBiome =
+            msg.snapshot.mode === 'DUNGEON'
+              ? 'DUNGEON'
+              : msg.snapshot.wavePacing?.inRespite
+                ? 'CAMP'
+                : 'FOREST';
+          sfx.tickAmbient(ambientBiome);
+        }
         if (msg.events.length > 0) {
           renderBridge.pendingEvents.push(...msg.events);
           if (renderBridge.pendingEvents.length > 240) {
@@ -272,13 +368,44 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           if (get().screen === 'playing') {
             sfx.playEvents(msg.events);
             for (const ev of msg.events) {
-              if (ev.type === 'BOSS_CAST_WARNING') {
+              if (ev.type === 'WILD_ENCOUNTER_ANNOUNCED') {
+                const text = get().lang === 'zh' ? ev.titleZh : ev.titleEn;
+                spatialAudio.playLootBeamChime(ev.kind === 'GOLDEN_GOBLIN' ? 'LEGENDARY' : 'EPIC', 0);
+                set({ realmBanner: { kind: ev.kind, text } });
+                window.setTimeout(() => {
+                  if (get().realmBanner?.text === text) {
+                    set({ realmBanner: null });
+                  }
+                }, 6000);
+              } else if (ev.type === 'BOSS_CAST_WARNING') {
                 spatialAudio.playDbmAirhorn(ev.interruptible);
               } else if (ev.type === 'INTERRUPT') {
                 spatialAudio.playInterruptSnap(0.15);
               } else if (ev.type === 'LOOT_DROPPED' && !ev.autoSalvaged) {
                 if (ev.item.rarity === 'LEGENDARY' || ev.item.rarity === 'EPIC' || ev.item.rarity === 'RARE') {
                   spatialAudio.playLootBeamChime(ev.item.rarity, 0.25);
+                }
+                if (ev.item.rarity === 'LEGENDARY' || ev.item.rarity === 'EPIC') {
+                  const isZh = get().lang === 'zh';
+                  const locItem = localizeItemName(get().lang, ev.item);
+                  const bannerText = isZh
+                    ? ev.item.rarity === 'LEGENDARY'
+                      ? `全服鎏金播报：传说神器【${locItem}】降世！`
+                      : `全服播报：斩获史诗紫装【${locItem}】！`
+                    : ev.item.rarity === 'LEGENDARY'
+                      ? `Realm Broadcast: Legendary [${locItem}] dropped!`
+                      : `Realm Broadcast: Epic [${locItem}] acquired!`;
+                  set({
+                    realmBanner: {
+                      kind: ev.item.rarity === 'LEGENDARY' ? 'LEGENDARY_LOOT' : 'EPIC_LOOT',
+                      text: bannerText,
+                    },
+                  });
+                  window.setTimeout(() => {
+                    if (get().realmBanner?.text === bannerText) {
+                      set({ realmBanner: null });
+                    }
+                  }, 5200);
                 }
               } else if (ev.type === 'RUNE_DROPPED') {
                 spatialAudio.playLootBeamChime(ev.isHighRune ? 'LEGENDARY' : 'RARE', 0.2);
@@ -336,16 +463,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
                 );
               } else if (ev.type === 'PET_EVOLVED') {
                 spatialAudio.playLootBeamChime('LEGENDARY', 0);
+                const petDef = PET_CATALOG[ev.petId];
+                const stageZh = petDef?.stageNamesZh[Math.max(0, Math.min(2, ev.newStage - 1))] ?? ev.stageName;
                 get().showToast(
                   get().lang === 'zh'
-                    ? `守护战宠进化至第 ${ev.newStage} 阶：${ev.stageName}！`
+                    ? `守护战宠进化至第 ${ev.newStage} 阶：${stageZh}！`
                     : `Guardian Pet evolved to Stage ${ev.newStage}: ${ev.stageName}!`,
                 );
               } else if (ev.type === 'PET_BEAST_SOUL') {
                 spatialAudio.playLootBeamChime('EPIC', 0);
+                const petDef = Object.values(PET_CATALOG).find((p) => p.beastSoulNameEn === ev.skillName);
+                const soulZh = petDef?.beastSoulNameZh ?? ev.skillName;
                 get().showToast(
                   get().lang === 'zh'
-                    ? `战宠释放兽魂终结技：${ev.skillName}！`
+                    ? `战宠释放兽魂终结技：${soulZh}！`
                     : `Guardian Pet unleashed ${ev.skillName}!`,
                 );
               } else if (ev.type === 'SIEGE_GATE_BREACHED') {
@@ -359,7 +490,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
                 spatialAudio.playLootBeamChime('LEGENDARY', 0);
                 get().showToast(
                   get().lang === 'zh'
-                    ? `攻城战役凯旋！获得 +${ev.goldReward}g 与 ${ev.conquestMarks} 征服徽章`
+                    ? `攻城战役凯旋！获得 +${ev.goldReward}金 与 ${ev.conquestMarks} 征服徽章`
                     : `Siege Victory! +${ev.goldReward}g & ${ev.conquestMarks} Conquest Marks`,
                 );
               } else if (ev.type === 'DBM_RAID_ALERT' && ev.severity === 'CRITICAL') {
@@ -369,24 +500,104 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
                 get().showToast(
                   get().lang === 'zh'
                     ? ev.kind === 'BOUGHT'
-                      ? `拍卖行成交：购入 ${ev.commodityName} (-${ev.goldAmount}g)`
-                      : `拍卖行售出：${ev.commodityName} (+${ev.goldAmount}g)`
+                      ? `拍卖行成交：购入 ${ev.commodityName} (-${ev.goldAmount}金)`
+                      : `拍卖行售出：${ev.commodityName} (+${ev.goldAmount}金)`
                     : ev.kind === 'BOUGHT'
                     ? `Auction bought: ${ev.commodityName} (-${ev.goldAmount}g)`
                     : `Auction sold: ${ev.commodityName} (+${ev.goldAmount}g)`,
+                );
+              } else if (ev.type === 'BOUNTY_COMPLETED') {
+                spatialAudio.playLootBeamChime('EPIC', 0);
+                const multTag = ev.streakMult && ev.streakMult > 1 ? ` (${ev.streakMult.toFixed(2)}x)` : '';
+                get().showToast(
+                  get().lang === 'zh'
+                    ? `✦ 实时悬赏完成${multTag}！+${ev.rewardGold}金 · +${ev.rewardDust} 尘 · 战场刷新鎏金宝箱！`
+                    : `✦ Bounty Complete${multTag}! +${ev.rewardGold}g · +${ev.rewardDust} Dust · Treasure Chest spawned!`,
+                );
+              } else if (ev.type === 'SYNERGY_UNLOCKED') {
+                spatialAudio.playLootBeamChime('LEGENDARY', 0);
+                const def = RUN_SYNERGY_DEFS[ev.tag];
+                get().showToast(
+                  get().lang === 'zh'
+                    ? `★ 肉鸽羁绊激活：${def.nameZh}（${def.bonusZh}）`
+                    : `★ Synergy Active: ${def.nameEn} (${def.bonusEn})`,
+                );
+              } else if (ev.type === 'BOSS_STAGGER_BREAK') {
+                spatialAudio.playInterruptSnap(0);
+                spatialAudio.playLootBeamChime('EPIC', 0);
+                get().showToast(
+                  get().lang === 'zh'
+                    ? `💥 破防眩晕！目标承受 +50% 易伤 (+${ev.bonusGold}g) 并触发瞬发强化！`
+                    : `💥 STAGGER BREAK! Target takes +50% damage (+${ev.bonusGold}g) & Empowered Proc ready!`,
+                );
+              } else if (ev.type === 'EMPOWERED_PROC_CAST') {
+                spatialAudio.playInterruptSnap(0);
+              } else if (ev.type === 'PERFECT_COUNTER_STRIKE') {
+                spatialAudio.playInterruptSnap(0);
+              } else if (ev.type === 'STANCE_CHANGED') {
+                const st = WARBAND_STANCES[ev.stance];
+                get().showToast(
+                  get().lang === 'zh'
+                    ? `战阵切换：${st.nameZh}（${st.descZh}）`
+                    : `Stance: ${st.nameEn} (${st.descEn})`,
                 );
               }
             }
           }
         }
-        const curSelected = get().selectedHeroId;
-        const stillExists = msg.snapshot.party.some((h) => h.id === curSelected);
-        if (!stillExists && msg.snapshot.party.length > 0) {
-          const fallbackId = msg.snapshot.party[0].id;
-          renderBridge.selectedHeroId = fallbackId;
-          set({ snapshot: msg.snapshot, selectedHeroId: fallbackId });
-        } else {
-          set({ snapshot: msg.snapshot });
+
+        // Decoupled 1000x Perf React HUD Sync:
+        // Three.js reads renderBridge.snapshot at full 10Hz, while routine React HUD reconciliations
+        // are coalesced to ~180ms unless a discrete gameplay/UI transition or priority event occurs.
+        const nowMs = performance.now();
+        const sig = computeHudPrioritySignature(msg.snapshot);
+        const hasPriorityEvent =
+          msg.events.some(
+            (e) =>
+              e.type === 'BOSS_CAST_WARNING' ||
+              e.type === 'BOSS_STAGGER_BREAK' ||
+              e.type === 'EMPOWERED_PROC_CAST' ||
+              e.type === 'LEVEL_UP' ||
+              e.type === 'LOOT_DROPPED' ||
+              e.type === 'BOUNTY_COMPLETED' ||
+              e.type === 'SYNERGY_UNLOCKED' ||
+              e.type === 'STANCE_CHANGED' ||
+              e.type === 'PERFECT_COUNTER_STRIKE' ||
+              e.type === 'WARBAND_ULTIMATE',
+          );
+        const shouldCommitNow =
+          !get().snapshot ||
+          sig !== lastHudSignature ||
+          hasPriorityEvent ||
+          nowMs - lastHudCommitMs >= 180;
+
+        const commitSnapshotToReact = (snap: SimSnapshot) => {
+          lastHudCommitMs = performance.now();
+          lastHudSignature = computeHudPrioritySignature(snap);
+          const curSelected = get().selectedHeroId;
+          const stillExists = snap.party.some((h) => h.id === curSelected);
+          if (!stillExists && snap.party.length > 0) {
+            const fallbackId = snap.party[0].id;
+            renderBridge.selectedHeroId = fallbackId;
+            set({ snapshot: snap, selectedHeroId: fallbackId });
+          } else {
+            set({ snapshot: snap });
+          }
+        };
+
+        if (shouldCommitNow) {
+          if (pendingHudTimer) {
+            clearTimeout(pendingHudTimer);
+            pendingHudTimer = null;
+          }
+          commitSnapshotToReact(msg.snapshot);
+        } else if (!pendingHudTimer) {
+          pendingHudTimer = setTimeout(() => {
+            pendingHudTimer = null;
+            if (renderBridge.snapshot) {
+              commitSnapshotToReact(renderBridge.snapshot);
+            }
+          }, 180);
         }
       } else if (msg.type === 'SAVE_DATA') {
         persistSavedState(msg.state);
@@ -572,6 +783,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ muted: next });
   },
 
+  setMasterVolume: (vol) => {
+    const clamped = Math.max(0, Math.min(1, vol));
+    sfx.setVolume(clamped);
+    spatialAudio.setVolume(clamped);
+    if (clamped > 0 && get().muted) {
+      sfx.setMuted(false);
+      spatialAudio.setMuted(false);
+      set({ muted: false, masterVolume: clamped });
+    } else {
+      set({ masterVolume: clamped });
+    }
+    sfx.unlock();
+  },
+
   dismissOfflineReport: () => set({ offlineReport: null }),
 
   setZone: (zoneId) => {
@@ -606,6 +831,49 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   equipBest: (unitId) => {
     postWorker({ type: 'EQUIP_BEST', unitId });
     get().showToast(t(get().lang, 'toastEquipBest'));
+  },
+
+  equipBestAll: () => {
+    sfx.unlock();
+    postWorker({ type: 'EQUIP_BEST_ALL' });
+    spatialAudio.playForgeAnvil();
+    get().showToast(
+      get().lang === 'zh'
+        ? '全队 5 人已完成一键智能换装！'
+        : 'Equipped best gear for all 5 party members!',
+    );
+  },
+
+  craftProfessionGear: (profession, heroId) => {
+    sfx.unlock();
+    postWorker({ type: 'CRAFT_PROFESSION_GEAR', profession, heroId });
+    spatialAudio.playForgeAnvil();
+    get().showToast(
+      get().lang === 'zh'
+        ? profession === 'BLACKSMITH'
+          ? '锻造锤鸣响！已打造精良神兵并存入行囊'
+          : '珠宝铭雕完成！已铸造秘法饰品并存入行囊'
+        : profession === 'BLACKSMITH'
+        ? 'Masterwork weapon/armor forged into bag!'
+        : 'Arcane ring/trinket crafted into bag!',
+    );
+  },
+
+  gatherZoneEcology: (zoneId, nodeKind) => {
+    sfx.unlock();
+    postWorker({ type: 'GATHER_ZONE_ECOLOGY', zoneId, nodeKind });
+    spatialAudio.playLootBeamChime(nodeKind === 'RARE_ELITE' || nodeKind === 'HIDDEN_CHEST' ? 'EPIC' : 'RARE', 0);
+    const isZh = get().lang === 'zh';
+    const msg = isZh
+      ? nodeKind === 'ORE_HERB'
+        ? '采集富矿与草药成功！金币、奥术之尘与声望提升'
+        : nodeKind === 'SIDE_QUEST'
+        ? '区域支线委托已完成！斩获海量经验与阵营声望'
+        : nodeKind === 'HIDDEN_CHEST'
+        ? '发掘隐藏洞窟秘匣！收获稀有战利品与宝藏'
+        : '成功讨伐银龙稀有精英！战利品已收入行囊！'
+      : 'Regional ecology exploration complete!';
+    get().showToast(msg);
   },
 
   salvageItem: (itemId) => {
@@ -738,6 +1006,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       get().lang === 'zh'
         ? '小队围坐篝火吃面包喝泉水回复生命与法力…'
         : 'Party sitting by camp brazier to eat bread & drink water...',
+    );
+  },
+
+  triggerWarhornRegroup: () => {
+    sfx.unlock();
+    postWorker({ type: 'WARHORN_REGROUP' });
+    get().showToast(
+      get().lang === 'zh'
+        ? '号角吹响！全队 5 人重整阵型、满血再战！'
+        : 'Warhorn sounded! Full 5-man squad rallied back to battle!',
     );
   },
 
@@ -927,6 +1205,61 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         ? '已向附近同服玩家发送支援信号！路人正在赶来协助！'
         : 'Signal sent to nearby fellow players — reinforcements inbound!',
     );
+  },
+
+  setQualityPreset: (preset) => {
+    renderBridge.qualityPreset = preset;
+    saveQualityPreset(preset);
+    set({ qualityPreset: preset });
+    get().showToast(
+      get().lang === 'zh'
+        ? preset === 'ULTRA'
+          ? '画质切换：极致画质（阴影/泛光/全草丛开启）'
+          : '画质切换：电竞丝滑流畅（零卡顿高帧率模式）'
+        : preset === 'ULTRA'
+        ? 'Graphics: Ultra Quality enabled'
+        : 'Graphics: Esports Smooth mode enabled',
+    );
+  },
+
+  toggleQualityPreset: () => {
+    const next: GraphicsQualityPreset = get().qualityPreset === 'ULTRA' ? 'SMOOTH' : 'ULTRA';
+    get().setQualityPreset(next);
+  },
+
+  setWavePacingConfig: (cfg) => {
+    sfx.unlock();
+    postWorker({ type: 'SET_WAVE_PACING_CONFIG', ...cfg });
+  },
+
+  soundNextWaveHorn: () => {
+    sfx.unlock();
+    postWorker({ type: 'SOUND_NEXT_WAVE_HORN' });
+    get().showToast(
+      get().lang === 'zh'
+        ? '战鼓与号角齐鸣！全队满状态迎战下一波！'
+        : 'Warhorn sounded! Party engages the next wave at full vitality!',
+    );
+  },
+
+  enterCampRespiteNow: () => {
+    sfx.unlock();
+    postWorker({ type: 'ENTER_CAMP_RESPITE_NOW' });
+    get().showToast(
+      get().lang === 'zh'
+        ? '营地篝火已燃起！小队进入安全整备休整阶段！'
+        : 'Campfire lit! Safe Respite phase active — no ambushes.',
+    );
+  },
+
+  pickWaveShrineBuff: (buffId) => {
+    sfx.unlock();
+    postWorker({ type: 'PICK_WAVE_SHRINE_BUFF', buffId });
+  },
+
+  setWarbandStance: (stance) => {
+    sfx.unlock();
+    postWorker({ type: 'SET_WARBAND_STANCE', stance });
   },
 
   requestExportSave: () => {

@@ -38,8 +38,20 @@ import {
 } from './formulas';
 import { evaluateGambits, resolveSkillTarget } from './gambitEvaluator';
 import {
-  createStarterShield,
-  createStarterWeapon,
+  applyPermanentThreatDrop,
+  breakCrowdControlOnDamage,
+  computeOmenThreatTable,
+  hasBreakableCC,
+  isUnitIncapacitated,
+  isUnitRooted,
+  resolveCrowdControlApplication,
+  resolveTauntApplication,
+  selectCCDisciplinedPrimaryTarget,
+  shouldCancelOverhealCast,
+} from './systems/tacticalAI';
+import {
+  ALL_EQUIP_SLOTS,
+  createStarterUniform,
   generateLootItem,
   shouldAutoSalvage,
 } from './lootGenerator';
@@ -162,6 +174,40 @@ import {
   stepFellowRealmTick,
   type FellowRealmState,
 } from './systems/fellowPlayersEngine';
+import {
+  createInitialWavePacingState,
+  enterManualRespite,
+  getWaveBlessingModifiers,
+  normalizeWavePacingState,
+  onWaveClearedPacing,
+  selectWaveShrineBuff,
+  soundHornStartNextWave,
+  WAVE_SHRINE_BUFFS,
+  type WavePacingState,
+  type WaveRespiteInterval,
+  type WaveShrineBuffId,
+} from './systems/wavePacingEngine';
+import {
+  addSynergyFromShrineBuff,
+  advanceLiveBounty,
+  applyStaggerDamage,
+  consumeEmpoweredProc,
+  consumePerfectCounterStrike,
+  createInitialPlayabilityState,
+  evaluateElementalReaction,
+  getFeverModifiers,
+  normalizePlayabilityState,
+  recordFeverKill,
+  RUN_SYNERGY_DEFS,
+  tickPlayabilityTimers,
+  triggerEmpoweredProc,
+  triggerPerfectCounterWindow,
+  WARBAND_STANCES,
+  type ElementalPrimerEntry,
+  type LiveBountyKind,
+  type PlayabilityState,
+  type WarbandStance,
+} from './systems/playabilityEngine';
 import type {
   ActiveWorldBuff,
   AutoSalvageThreshold,
@@ -248,6 +294,10 @@ interface MeterAccumulator {
 export class CombatEngine {
   public rng: SeededRNG;
   public tickCount = 0;
+  public mcHoldPos: { x: number; z: number } | null = null;
+  private mcHoldGraceTicks = 0;
+  /** True only on ephemeral clones created inside runOfflineCatchup() to skip UI-only log/chat telemetry. */
+  public headlessBenchmark = false;
   public paused = false;
   public speedMultiplier: 1 | 2 | 4 = 1;
   public mode: 'FIELD' | 'DUNGEON' = 'FIELD';
@@ -308,6 +358,9 @@ export class CombatEngine {
   public dawnLogsTracker: DawnLogsTracker = new DawnLogsTracker();
   public auctionHouse: AuctionHouseState = createInitialAuctionHouseState();
   public fellowRealm: FellowRealmState = createInitialFellowRealmState(1);
+  public wavePacing: WavePacingState = createInitialWavePacingState();
+  public playability: PlayabilityState = createInitialPlayabilityState();
+  private elementalPrimers: Map<string, ElementalPrimerEntry> = new Map();
 
   public party: UnitState[] = [];
   public enemies: UnitState[] = [];
@@ -349,12 +402,7 @@ export class CombatEngine {
   ): UnitState {
     const def = CLASSES[classId];
     const level = Math.max(1, options.level ?? 1);
-    const equipment: Partial<Record<EquipSlot, GeneratedItem>> = {
-      MainHand: createStarterWeapon(classId),
-    };
-    if (classId === 'VANGUARD' || classId === 'DAWNBRINGER') {
-      equipment.OffHand = createStarterShield();
-    }
+    const equipment: Partial<Record<EquipSlot, GeneratedItem>> = createStarterUniform(classId);
 
     const baseStats = {
       stamina: Math.round(def.baseStats.stamina + (level - 1) * def.statsPerLevel.stamina),
@@ -594,6 +642,7 @@ export class CombatEngine {
     if (mode === 'FULL_IDLE') {
       this.manualControl.moveTargetPos = null;
       this.manualControl.moveInput = { dx: 0, dz: 0 };
+      this.mcHoldPos = null;
     }
     this.pushLog('SYSTEM', `Control Mode switched to ${mode}.`);
   }
@@ -637,25 +686,39 @@ export class CombatEngine {
 
   public setMoveInput(dx: number, dz: number): void {
     const len = Math.hypot(dx, dz);
+    const mc = this.getMainCharacter();
     if (len > 0.01) {
       this.manualControl.moveInput = { dx: dx / len, dz: dz / len };
       this.manualControl.moveTargetPos = null;
+      if (mc) {
+        this.mcHoldPos = { x: mc.pos.x, z: mc.pos.z };
+        this.mcHoldGraceTicks = 45;
+      }
     } else {
+      const wasMoving = Math.hypot(this.manualControl.moveInput.dx, this.manualControl.moveInput.dz) > 0.01;
       this.manualControl.moveInput = { dx: 0, dz: 0 };
+      if (wasMoving && mc) {
+        this.mcHoldPos = { x: mc.pos.x, z: mc.pos.z };
+        this.mcHoldGraceTicks = 45;
+      }
     }
   }
 
   public setMoveTarget(x: number, z: number): void {
-    this.manualControl.moveTargetPos = {
-      x: Math.max(-8.6, Math.min(8.6, x)),
-      z: Math.max(-8.6, Math.min(8.6, z)),
-    };
+    const cx = Math.max(-16.5, Math.min(16.5, x));
+    const cz = Math.max(-16.5, Math.min(16.5, z));
+    this.manualControl.moveTargetPos = { x: cx, z: cz };
+    this.mcHoldPos = { x: cx, z: cz };
+    this.mcHoldGraceTicks = 45;
   }
 
   public dropRallyBanner(x?: number, z?: number, outEvents?: SimEvent[]): void {
     const mc = this.getMainCharacter();
-    const bx = typeof x === 'number' ? Math.max(-8.2, Math.min(8.2, x)) : Math.max(-7.5, (mc?.pos.x ?? -3) - 2.2);
-    const bz = typeof z === 'number' ? Math.max(-8.2, Math.min(8.2, z)) : (mc?.pos.z ?? 0) > 0 ? -3.4 : 3.4;
+    const bx = typeof x === 'number' ? Math.max(-15.5, Math.min(15.5, x)) : Math.max(-15.0, (mc?.pos.x ?? -3) - 2.2);
+    const bz = typeof z === 'number' ? Math.max(-15.5, Math.min(15.5, z)) : (mc?.pos.z ?? 0) > 0 ? -3.4 : 3.4;
+    if (this.manualControl.controlMode === 'FULL_IDLE') {
+      this.mcHoldPos = null;
+    }
 
     this.manualControl.rallyBanner = {
       x: bx,
@@ -935,14 +998,22 @@ export class CombatEngine {
     }
   }
 
-  private spawnEnemyFromArchetype(archetypeId: string, level: number, spawnIndex: number, totalCount: number): UnitState {
+  private spawnEnemyFromArchetype(
+    archetypeId: string,
+    level: number,
+    spawnIndex: number,
+    totalCount: number,
+    marchFromFar = false,
+  ): UnitState {
     const arch = ENEMY_ARCHETYPES[archetypeId] ?? ENEMY_ARCHETYPES.timber_wolf;
     const effLevel = Math.max(1, level + arch.levelOffset);
     const maxHp = computeHardcoreMobMaxHp(effLevel, arch.hpMult, Boolean(arch.isBoss));
     const baseDmg = computeHardcoreMobDamage(effLevel, arch.dmgMult);
 
     const spreadZ = totalCount === 1 ? 0 : ((spawnIndex / Math.max(1, totalCount - 1)) - 0.5) * 5.6;
-    const spawnX = arch.isBoss ? 5.2 : 4.2 + (spawnIndex % 2) * 1.6;
+    const spawnX = marchFromFar
+      ? (arch.isBoss ? 14.4 : 13.2 + (spawnIndex % 2) * 1.6)
+      : (arch.isBoss ? 5.2 : 4.2 + (spawnIndex % 2) * 1.6);
 
     const unit: UnitState = {
       id: `enemy-${this.enemySeq++}`,
@@ -991,6 +1062,9 @@ export class CombatEngine {
       currentTargetId: null,
       tauntedByUnitId: null,
       tauntRemainingTicks: 0,
+      stagger: arch.isBoss ? 220 : arch.hpMult >= 2.2 ? 100 : 0,
+      maxStagger: arch.isBoss ? 220 : arch.hpMult >= 2.2 ? 100 : 0,
+      staggeredTicks: 0,
       gambits: arch.gambits.map((g) => ({ ...g, condition: { ...g.condition } })),
       equipment: {},
       talents: {},
@@ -1033,15 +1107,28 @@ export class CombatEngine {
       Math.round(this.party.reduce((acc, p) => acc + p.level, 0) / Math.max(1, this.party.length)),
     );
     const targetLevel = Math.min(zone.levelMax, Math.max(zone.levelMin, avgPartyLevel));
-    const count = this.rng.int(zone.packSizeMin, zone.packSizeMax);
+    const isNoviceOpening =
+      avgPartyLevel <= 2 &&
+      (zone.id === 'sunspire_woods' || zone.id === 'stormwind_citadel');
+    const count = isNoviceOpening
+      ? Math.min(2, this.rng.int(zone.packSizeMin, zone.packSizeMax))
+      : this.rng.int(zone.packSizeMin, zone.packSizeMax);
+    const marchFromFar = this.tickCount > 0;
 
     this.enemies = [];
     for (let i = 0; i < count; i++) {
       const archId = this.rng.pick(zone.enemyPool);
-      this.enemies.push(this.spawnEnemyFromArchetype(archId, targetLevel, i, count));
+      const mob = this.spawnEnemyFromArchetype(archId, targetLevel, i, count, marchFromFar);
+      if (isNoviceOpening) {
+        // Outpost Guard novice survival easing so brand-new Lv 1-2 parties never insta-wipe on pull 1
+        mob.weaponDamage = Math.max(4, Math.round(mob.weaponDamage * 0.52));
+      }
+      this.enemies.push(mob);
     }
     this.manualControl.hardTargetId = this.enemies[0]?.id ?? null;
-    this.resetPartyPositions();
+    if (!marchFromFar) {
+      this.resetPartyPositions();
+    }
   }
 
   public spawnDungeonEncounter(encounterIdx: number): void {
@@ -1242,8 +1329,9 @@ export class CombatEngine {
     const branchPoints = CLASSES[hero.classId].talents
       .filter((t) => t.branch === def.branch)
       .reduce((sum, t) => sum + (hero.talents[t.id] ?? 0), 0);
-    if (def.tier === 1 && branchPoints < 2) return false;
-    if (def.tier === 2 && branchPoints < 4) return false;
+    const tierReq = def.tier * 2;
+    if (branchPoints < tierReq) return false;
+    if (def.prereqId && (hero.talents[def.prereqId] ?? 0) < 1) return false;
 
     hero.talents[talentId] = current + 1;
     hero.talentPointsAvailable -= 1;
@@ -1264,9 +1352,8 @@ export class CombatEngine {
     const hero = this.party.find((p) => p.id === unitId);
     if (!hero || !hero.classId) return 0;
     const classId = hero.classId;
-    const slots: EquipSlot[] = ['MainHand', 'OffHand', 'Head', 'Chest', 'Hands', 'Legs', 'Trinket'];
     let swapped = 0;
-    for (const slot of slots) {
+    for (const slot of ALL_EQUIP_SLOTS) {
       const current = hero.equipment[slot];
       const currentScore = current ? scoreItemForClass(current, classId) : -1;
       let bestIdx = -1;
@@ -1287,6 +1374,112 @@ export class CombatEngine {
       }
     }
     return swapped;
+  }
+
+  public equipBestForAllParty(): number {
+    let totalSwapped = 0;
+    for (const hero of this.party) {
+      totalSwapped += this.equipBestForHero(hero.id);
+    }
+    return totalSwapped;
+  }
+
+  public craftProfessionGear(
+    profession: 'BLACKSMITH' | 'JEWELCRAFT',
+    heroId: string,
+  ): GeneratedItem | null {
+    const hero = this.party.find((p) => p.id === heroId) ?? this.party[0];
+    if (!hero || !hero.classId) return null;
+    const goldCost = profession === 'BLACKSMITH' ? 85 + hero.level * 12 : 75 + hero.level * 10;
+    const dustCost = profession === 'BLACKSMITH' ? 6 + Math.floor(hero.level * 0.5) : 8 + Math.floor(hero.level * 0.6);
+    if (this.gold < goldCost || this.arcaneDust < dustCost) return null;
+
+    this.gold -= goldCost;
+    this.arcaneDust -= dustCost;
+    this.craftCount += 1;
+
+    const targetSlots: EquipSlot[] =
+      profession === 'BLACKSMITH'
+        ? ['MainHand', 'Chest', 'Shoulders', 'Head', 'Hands', 'Legs', 'Feet', 'Waist']
+        : ['Ring', 'Trinket', 'Cloak', 'OffHand'];
+
+    const forcedRarity = this.rng.chance(0.28) ? 'EPIC' : 'RARE';
+    let crafted = generateLootItem(this.rng, Math.max(hero.level + 2, 3), { forcedRarity });
+    for (let attempt = 0; attempt < 18; attempt++) {
+      if (targetSlots.includes(crafted.slot)) break;
+      crafted = generateLootItem(this.rng, Math.max(hero.level + 2, 3), { forcedRarity });
+    }
+    if (!targetSlots.includes(crafted.slot)) {
+      crafted.slot = targetSlots[0];
+    }
+    crafted.itemLevel = Math.max(crafted.itemLevel, hero.level + 3);
+    this.inventory.unshift(crafted);
+    if (this.inventory.length > 36) {
+      this.inventory.pop();
+    }
+    this.pushLog(
+      'LOOT',
+      profession === 'BLACKSMITH'
+        ? `锻造神兵：打造了装等 ${crafted.itemLevel} 的精工装备！`
+        : `宝石铭雕：雕琢了装等 ${crafted.itemLevel} 的秘法饰品！`,
+    );
+    return crafted;
+  }
+
+  public gatherZoneEcologyNode(
+    zoneId: string,
+    nodeKind: 'ORE_HERB' | 'SIDE_QUEST' | 'HIDDEN_CHEST' | 'RARE_ELITE',
+    outEvents?: SimEvent[],
+  ): { gold: number; dust: number; rep: number; xp: number; item?: GeneratedItem } {
+    const zone = getZone(zoneId);
+    const lv = Math.max(zone.levelMin || 1, Math.max(1, ...this.party.map((p) => p.level)));
+    const gb = this.getGuildBonuses();
+    let gold = 0;
+    let dust = 0;
+    let rep = 0;
+    let xp = 0;
+    let item: GeneratedItem | undefined;
+
+    if (nodeKind === 'ORE_HERB') {
+      gold = Math.round((24 + lv * 6) * (1 + gb.goldPct / 100));
+      dust = Math.round((4 + Math.floor(lv * 0.45)) * (1 + gb.dustPct / 100));
+      rep = 35;
+      xp = Math.round(45 + lv * 14);
+      this.pushLog('LOOT', `【区域采集】在 ${zone.name} 采集富矿与草药：+${gold} 金币、+${dust} 奥术之尘。`);
+    } else if (nodeKind === 'SIDE_QUEST') {
+      gold = Math.round((48 + lv * 10) * (1 + gb.goldPct / 100));
+      dust = Math.round((5 + Math.floor(lv * 0.5)) * (1 + gb.dustPct / 100));
+      rep = 90;
+      xp = Math.round(110 + lv * 28);
+      this.pushLog('SYSTEM', `【支线委托】完成 ${zone.name} 守备官悬赏：+${xp} 经验、+${rep} 阵营声望。`);
+    } else if (nodeKind === 'HIDDEN_CHEST') {
+      gold = Math.round((65 + lv * 14) * (1 + gb.goldPct / 100));
+      dust = Math.round((8 + Math.floor(lv * 0.6)) * (1 + gb.dustPct / 100));
+      rep = 45;
+      xp = Math.round(70 + lv * 18);
+      item = generateLootItem(this.rng, lv + 1, { forcedRarity: this.rng.chance(0.35) ? 'EPIC' : 'RARE' });
+      this.inventory.unshift(item);
+      if (this.inventory.length > 36) this.inventory.pop();
+      this.pushLog('LOOT', `【隐藏洞窟宝箱】发掘珍藏秘匣：+${gold} 金币，并获得装等 ${item.itemLevel} 珍稀战利品！`);
+    } else {
+      gold = Math.round((95 + lv * 18) * (1 + gb.goldPct / 100));
+      dust = Math.round((11 + Math.floor(lv * 0.8)) * (1 + gb.dustPct / 100));
+      rep = 140;
+      xp = Math.round(160 + lv * 36);
+      item = generateLootItem(this.rng, lv + 2, { isBoss: true });
+      this.inventory.unshift(item);
+      if (this.inventory.length > 36) this.inventory.pop();
+      this.killsInZone[zone.id] = (this.killsInZone[zone.id] ?? 0) + 1;
+      this.pushLog('SYSTEM', `【银龙稀有精英】讨伐 ${zone.name} 稀有游荡首领！获得装等 ${item.itemLevel} 史诗战利品！`);
+    }
+
+    this.gold += gold;
+    this.arcaneDust += dust;
+    const factionKey = getFactionForZone(zone.id);
+    this.reputation[factionKey] = (this.reputation[factionKey] ?? 0) + rep;
+    const evs: SimEvent[] = outEvents ?? [];
+    this.grantPartyXp(xp, evs);
+    return { gold, dust, rep, xp, item };
   }
 
   public getQuestProgress(questId: string): {
@@ -1794,8 +1987,51 @@ export class CombatEngine {
       this.mountsAndPets.stables.chargeActiveTicks -= 1;
     }
 
-    // Tick auxiliary guild member idle gathering missions
+    // Tick auxiliary guild member idle gathering missions & playability timers
     this.tickGuildMissions(events);
+    tickPlayabilityTimers(this.playability, this.wavePacing.inRespite);
+
+    // Tick Boss/Elite Stagger Break recovery
+    for (const enemy of this.enemies) {
+      if (enemy.hp > 0 && enemy.staggeredTicks && enemy.staggeredTicks > 0) {
+        enemy.staggeredTicks -= 1;
+        if (enemy.staggeredTicks === 0 && enemy.maxStagger && enemy.maxStagger > 0) {
+          enemy.stagger = enemy.maxStagger;
+        }
+      }
+    }
+
+    // Vanguard 2pc Synergy: pulse 6% max HP healing across alive party every 6 seconds in combat
+    if (
+      !this.wavePacing.inRespite &&
+      this.party.length >= 2 &&
+      this.playability.activeSynergies.includes('VANGUARD') &&
+      this.enemies.some((e) => e.hp > 0)
+    ) {
+      this.playability.synergyPulseTick += 1;
+      if (this.playability.synergyPulseTick >= 60) {
+        this.playability.synergyPulseTick = 0;
+        const mc = this.getMainCharacter();
+        for (const h of this.party) {
+          if (h.hp > 0 && h.hp < h.maxHp) {
+            const healAmt = Math.max(8, Math.round(h.maxHp * 0.06));
+            const eff = Math.min(h.maxHp - h.hp, healAmt);
+            h.hp = Math.min(h.maxHp, h.hp + healAmt);
+            events.push({
+              type: 'HEAL',
+              tick: this.tickCount,
+              sourceId: mc?.id ?? h.id,
+              targetId: h.id,
+              skillId: 'synergy_vanguard_pulse',
+              skillName: 'Vanguard Pulse',
+              amount: healAmt,
+              effectiveAmount: eff,
+              isCrit: false,
+            });
+          }
+        }
+      }
+    }
 
     if (this.resurrectCountdownTicks > 0) {
       this.resurrectCountdownTicks -= 1;
@@ -1808,11 +2044,19 @@ export class CombatEngine {
       return events;
     }
 
+    // Safe Campfire Respite Phase — NO enemies spawn or ambush while commander prepares!
+    if (this.wavePacing.inRespite) {
+      this.tickCampRespitePhase(events);
+      return events;
+    }
+
     if (this.spawnDelayTicks > 0) {
       this.spawnDelayTicks -= 1;
       // Keep Guardian Pet dashing to collect ground Loot Orbs & fellow players roaming between waves!
       this.tickGuardianPet(this.party.filter((p) => p.hp > 0), [], events);
-      this.tickFellowRealm(events);
+      if (!this.headlessBenchmark) {
+        this.tickFellowRealm(events);
+      }
       if (this.hardcore.campRestActive) {
         this.hardcore.campRestRemainingTicks = Math.max(0, this.hardcore.campRestRemainingTicks - 1);
         this.regenCampRestTick();
@@ -1925,6 +2169,53 @@ export class CombatEngine {
         this.dawnLogsTracker.recordEvents(this.tickCount, events, this.party, this.enemies);
         return events;
       }
+
+      const dungeonDef = this.mode === 'DUNGEON' ? (DUNGEONS[this.dungeonId] ?? DUNGEONS.irondeep_mines) : null;
+      const nextEnc =
+        dungeonDef && this.dungeonEncounterIndex + 1 < dungeonDef.encounters.length
+          ? dungeonDef.encounters[this.dungeonEncounterIndex + 1]
+          : null;
+      const isDungeonHallClear = this.mode === 'DUNGEON' && Boolean(nextEnc);
+      const nextIsBoss = Boolean(nextEnc?.isBoss);
+
+      const pacingRes = onWaveClearedPacing(this.wavePacing, {
+        isDungeonHallClear,
+        nextIsBoss,
+        bypassRespite: this.headlessBenchmark || (this.mode === 'DUNGEON' && this.endgame.mythic.active),
+        rng: this.tacticalRng,
+      });
+
+      const zone = getZone(this.zoneId);
+      events.push({
+        type: 'WAVE_CLEARED',
+        tick: this.tickCount,
+        zoneId: this.zoneId,
+        killsCurrent: this.killsInZone[this.zoneId] ?? 0,
+        killsRequired: zone.killsRequiredForDungeon,
+      });
+
+      if (pacingRes.enteredRespite) {
+        this.tactical.hazards = [];
+        this.hardcore.campRestActive = true;
+        this.hardcore.campRestRemainingTicks = 0;
+        this.hardcore.campRestTotalTicks = 0;
+        this.spawnDelayTicks = 0;
+        this.enemies = [];
+        this.manualControl.hardTargetId = null;
+        events.push({
+          type: 'WAVE_RESPITE_ENTERED',
+          tick: this.tickCount,
+          reason: this.wavePacing.respiteReason ?? 'WAVE_CYCLE',
+          wavesClearedTotal: this.wavePacing.wavesClearedTotal,
+          nextIsBossWave: this.wavePacing.nextIsBossWave,
+        });
+        this.pushLog(
+          'HEAL',
+          `Campfire Respite established! Party gathers around the brazier with Blacksmith & Merchant — sound the Horn when ready.`,
+        );
+        return events;
+      }
+
       const campTicks = evaluateCampRestTicksNeeded(this.party);
       if (campTicks > 0) {
         this.hardcore.campRestActive = true;
@@ -1939,14 +2230,6 @@ export class CombatEngine {
       } else {
         this.spawnDelayTicks = 12;
       }
-      const zone = getZone(this.zoneId);
-      events.push({
-        type: 'WAVE_CLEARED',
-        tick: this.tickCount,
-        zoneId: this.zoneId,
-        killsCurrent: this.killsInZone[this.zoneId] ?? 0,
-        killsRequired: zone.killsRequiredForDungeon,
-      });
       return events;
     }
 
@@ -2008,14 +2291,18 @@ export class CombatEngine {
     this.tickGate4EndgameSystems(events);
 
     // 9. Living Realm: Simulated MMO Fellow Players roaming, assisting, and chatting
-    this.tickFellowRealm(events);
+    if (!this.headlessBenchmark) {
+      this.tickFellowRealm(events);
+    }
 
     if (this.party.every((p) => p.hp <= 0) && this.resurrectCountdownTicks === 0) {
       this.handlePartyWipe(events);
     }
 
     // Record tick events into DawnLogs WCL parser & Wipe Scrubber
-    this.dawnLogsTracker.recordEvents(this.tickCount, events, this.party, this.enemies);
+    if (!this.headlessBenchmark) {
+      this.dawnLogsTracker.recordEvents(this.tickCount, events, this.party, this.enemies);
+    }
 
     return events;
   }
@@ -2066,6 +2353,341 @@ export class CombatEngine {
     this.spawnDelayTicks = Math.max(this.spawnDelayTicks, needed);
     outEvents?.push({ type: 'CAMP_REST_START', tick: this.tickCount, durationTicks: needed });
     this.pushLog('HEAL', `Campfire lit! Resting with Hearth Bread & Spring Water (${(needed / 10).toFixed(1)}s).`);
+    return true;
+  }
+
+  /**
+   * "Blow Warhorn · Regroup Party" — Immediately revives fallen heroes (including MC),
+   * restores 85% HP / 70% Resource, clears resurrection countdown & sickness, and re-anchors tank aggro!
+   */
+  public triggerWarhornRegroup(outEvents?: SimEvent[]): boolean {
+    this.resurrectCountdownTicks = 0;
+    this.hardcore.resurrectionSicknessTicks = 0;
+    const tank = this.party.find((p) => p.role === 'TANK') ?? this.party[0];
+
+    for (let i = 0; i < this.party.length; i++) {
+      const hero = this.party[i];
+      const wasDead = hero.hp <= 0;
+      const targetHp = Math.max(hero.hp, Math.round(hero.maxHp * 0.85));
+      const healed = Math.max(1, targetHp - Math.max(0, hero.hp));
+      hero.hp = Math.min(hero.maxHp, targetHp);
+      hero.resource = Math.max(hero.resource, Math.round(hero.maxResource * 0.7));
+      hero.castState = null;
+
+      if (wasDead) {
+        // Rally fallen hero cleanly beside formation anchor
+        hero.pos.x = -3.8 + (i % 3) * 1.1;
+        hero.pos.z = -1.6 + Math.floor(i / 3) * 1.5;
+      }
+
+      outEvents?.push({
+        type: 'HEAL',
+        tick: this.tickCount,
+        sourceId: tank?.id ?? hero.id,
+        targetId: hero.id,
+        skillId: 'warhorn_regroup',
+        skillName: 'Warhorn Regroup',
+        amount: healed,
+        effectiveAmount: healed,
+        isCrit: true,
+      });
+    }
+
+    // Re-anchor enemy threat onto the Tank so revived squishy casters aren't instantly one-shot
+    if (tank) {
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        e.threatTable[tank.id] = Math.max(e.threatTable[tank.id] ?? 0, 500);
+        e.currentTargetId = tank.id;
+      }
+    }
+
+    this.pushLog('HEAL', 'Warhorn Regroup sounded! Full 5-man warband rallied back to full fighting strength!');
+    return true;
+  }
+
+  private tickCampRespitePhase(events: SimEvent[]): void {
+    // Keep party alive & rapidly regenerate HP/Resource around the campfire brazier
+    const campX = -4.2;
+    const campZ = 2.0;
+    const mc = this.getMainCharacter();
+    for (let i = 0; i < this.party.length; i++) {
+      const h = this.party[i];
+      if (h.hp <= 0) {
+        h.hp = Math.max(1, Math.round(h.maxHp * 0.2));
+      }
+      h.hp = Math.min(h.maxHp, h.hp + Math.max(2, Math.round(h.maxHp * 0.12)));
+      if (h.resourceType === 'MANA' || h.resourceType === 'ENERGY' || h.resourceType === 'FOCUS') {
+        h.resource = Math.min(h.maxResource, h.resource + Math.max(2, Math.round(h.maxResource * 0.14)));
+      }
+      h.castState = null;
+      // Gently walk heroes into a warm semicircle around the campfire (unless player is manually walking MC)
+      const isManualMc =
+        h.id === mc?.id &&
+        (Math.abs(this.manualControl.moveInput.dx) > 0.05 ||
+          Math.abs(this.manualControl.moveInput.dz) > 0.05 ||
+          this.manualControl.moveTargetPos !== null);
+      if (isManualMc) {
+        const speed = Math.max(0.32, h.moveSpeed * 1.15);
+        if (Math.abs(this.manualControl.moveInput.dx) > 0.05 || Math.abs(this.manualControl.moveInput.dz) > 0.05) {
+          const len = Math.hypot(this.manualControl.moveInput.dx, this.manualControl.moveInput.dz) || 1;
+          h.pos.x = Math.max(-14, Math.min(14, h.pos.x + (this.manualControl.moveInput.dx / len) * speed));
+          h.pos.z = Math.max(-14, Math.min(14, h.pos.z + (this.manualControl.moveInput.dz / len) * speed));
+          h.facing = Math.atan2(this.manualControl.moveInput.dx, this.manualControl.moveInput.dz);
+        } else if (this.manualControl.moveTargetPos) {
+          const dx = this.manualControl.moveTargetPos.x - h.pos.x;
+          const dz = this.manualControl.moveTargetPos.z - h.pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= speed) {
+            h.pos.x = this.manualControl.moveTargetPos.x;
+            h.pos.z = this.manualControl.moveTargetPos.z;
+            this.manualControl.moveTargetPos = null;
+          } else {
+            h.pos.x += (dx / dist) * speed;
+            h.pos.z += (dz / dist) * speed;
+            h.facing = Math.atan2(dx, dz);
+          }
+        }
+      } else {
+        const angle = -Math.PI * 0.78 + (i / Math.max(1, this.party.length - 1)) * Math.PI * 1.15;
+        const seatX = campX + Math.cos(angle) * 2.25;
+        const seatZ = campZ + Math.sin(angle) * 2.15;
+        const dx = seatX - h.pos.x;
+        const dz = seatZ - h.pos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.25) {
+          const step = Math.min(dist, 0.32);
+          h.pos.x += (dx / dist) * step;
+          h.pos.z += (dz / dist) * step;
+          h.facing = Math.atan2(dx, dz);
+        } else {
+          h.facing = Math.atan2(campX - h.pos.x, campZ - h.pos.z);
+        }
+      }
+      for (const key of Object.keys(h.cooldowns)) {
+        if (h.cooldowns[key] > 0) h.cooldowns[key] = Math.max(0, h.cooldowns[key] - 2);
+      }
+    }
+    this.tickGuardianPet(this.party.filter((p) => p.hp > 0), [], events);
+    if (!this.headlessBenchmark) {
+      this.tickFellowRealm(events);
+    }
+  }
+
+  public setWavePacingConfig(
+    cfg: { wavesPerRespite?: WaveRespiteInterval; autoAdvance?: boolean },
+    outEvents?: SimEvent[],
+  ): void {
+    if (cfg.wavesPerRespite === 3 || cfg.wavesPerRespite === 5 || cfg.wavesPerRespite === 10) {
+      this.wavePacing.wavesPerRespite = cfg.wavesPerRespite;
+    }
+    if (typeof cfg.autoAdvance === 'boolean') {
+      this.wavePacing.autoAdvance = cfg.autoAdvance;
+      if (cfg.autoAdvance && this.wavePacing.inRespite) {
+        this.soundNextWaveHorn(outEvents);
+      }
+    }
+  }
+
+  public enterCampRespiteNow(outEvents?: SimEvent[]): boolean {
+    if (this.wavePacing.inRespite) return false;
+    const dungeonDef = this.mode === 'DUNGEON' ? (DUNGEONS[this.dungeonId] ?? DUNGEONS.irondeep_mines) : null;
+    const nextEnc =
+      dungeonDef && this.dungeonEncounterIndex + 1 < dungeonDef.encounters.length
+        ? dungeonDef.encounters[this.dungeonEncounterIndex + 1]
+        : null;
+    enterManualRespite(this.wavePacing, this.tacticalRng, Boolean(nextEnc?.isBoss));
+    this.tactical.hazards = [];
+    this.enemies = [];
+    this.manualControl.hardTargetId = null;
+    this.hardcore.campRestActive = true;
+    this.spawnDelayTicks = 0;
+    outEvents?.push({
+      type: 'WAVE_RESPITE_ENTERED',
+      tick: this.tickCount,
+      reason: 'MANUAL',
+      wavesClearedTotal: this.wavePacing.wavesClearedTotal,
+      nextIsBossWave: this.wavePacing.nextIsBossWave,
+    });
+    this.pushLog('HEAL', 'Campfire Respite pitched! Party safely regroups by the brazier.');
+    return true;
+  }
+
+  public pickWaveShrineBuff(buffId: WaveShrineBuffId, outEvents?: SimEvent[]): boolean {
+    const ok = selectWaveShrineBuff(this.wavePacing, buffId);
+    if (!ok) return false;
+    const def = WAVE_SHRINE_BUFFS[buffId];
+    const synRes = addSynergyFromShrineBuff(this.playability, buffId);
+    outEvents?.push({
+      type: 'WAVE_SHRINE_PICKED',
+      tick: this.tickCount,
+      buffId,
+    });
+    if (synRes.unlockedSetBonus) {
+      const synDef = RUN_SYNERGY_DEFS[synRes.tag];
+      outEvents?.push({
+        type: 'SYNERGY_UNLOCKED',
+        tick: this.tickCount,
+        tag: synRes.tag,
+      });
+      this.pushLog('SYSTEM', `2pc Synergy Unlocked: ${synDef.nameEn} — ${synDef.bonusEn}`);
+    }
+    this.pushLog('SYSTEM', `Wave Shrine Blessing chosen: ${def.nameEn} (${def.descEn})`);
+    return true;
+  }
+
+  public setWarbandStance(stance: WarbandStance, outEvents?: SimEvent[]): boolean {
+    if (this.playability.stance === stance) return false;
+    this.playability.stance = stance;
+    const mod = WARBAND_STANCES[stance];
+    // Visually shift non-MC party formation immediately for crisp 3D tactical feedback
+    const baseOffsets: Array<[number, number]> = [
+      [-1.4, 0],
+      [-2.1, -1.7],
+      [-4.2, -1.4],
+      [-4.6, 0.8],
+      [-2.2, 1.9],
+    ];
+    for (let i = 0; i < this.party.length; i++) {
+      const h = this.party[i];
+      if (h.hp <= 0 || h.isMainCharacter) continue;
+      const [bx, bz] = baseOffsets[i] ?? [-3, 0];
+      h.pos.x = Math.max(-7.8, Math.min(7.8, bx + mod.frontlinePushX));
+      h.pos.z = Math.max(-5.8, Math.min(5.8, bz * mod.formationSpread));
+    }
+    outEvents?.push({
+      type: 'STANCE_CHANGED',
+      tick: this.tickCount,
+      stance,
+    });
+    if (outEvents) {
+      this.handleBountyProgress('STANCE_TACTICIAN', 1, outEvents);
+    } else {
+      const dummyEvs: SimEvent[] = [];
+      this.handleBountyProgress('STANCE_TACTICIAN', 1, dummyEvs);
+    }
+    this.pushLog('SYSTEM', `Warband Stance shifted -> ${mod.nameEn} (${mod.descEn})`);
+    return true;
+  }
+
+  private triggerMcSignatureProc(): void {
+    const mc = this.getMainCharacter();
+    if (!mc || mc.hp <= 0 || !mc.classId) return;
+    const cls = CLASSES[mc.classId];
+    if (!cls) return;
+    for (const sid of cls.skillIds) {
+      const sk = getSkill(sid, this.customSkillLookup);
+      if (sk.kind === 'DAMAGE') {
+        triggerEmpoweredProc(this.playability, sk.id, 60);
+        return;
+      }
+    }
+  }
+
+  private applyBossStaggerHit(
+    victim: UnitState,
+    amount: number,
+    events: SimEvent[],
+    canCancelCast = false,
+  ): void {
+    if (victim.isPlayer || !victim.maxStagger || victim.maxStagger <= 0 || victim.hp <= 0) return;
+    const res = applyStaggerDamage(victim, amount, 40);
+    if (!res.broken) return;
+    if (canCancelCast || !victim.isBoss) {
+      victim.castState = null;
+    }
+    const bonusGold = 25 + victim.level * 12;
+    this.gold += bonusGold;
+    this.playability.bossStaggersTriggered += 1;
+    this.triggerMcSignatureProc();
+    events.push({
+      type: 'BOSS_STAGGER_BREAK',
+      tick: this.tickCount,
+      targetId: victim.id,
+      targetName: victim.name,
+      x: victim.pos.x,
+      z: victim.pos.z,
+      bonusGold,
+    });
+    this.pushLog(
+      'ALERT',
+      `STAGGER BREAK! ${victim.name} is stunned & takes +50% damage for 4.0s (+${bonusGold}g)!`,
+    );
+  }
+
+  private handleBountyProgress(kind: LiveBountyKind, delta: number, events: SimEvent[]): void {
+    const res = advanceLiveBounty(this.playability, kind, delta, this.tacticalRng);
+    if (!res.completed) return;
+    this.gold += res.rewardGold;
+    this.arcaneDust += res.rewardDust;
+    events.push({
+      type: 'BOUNTY_COMPLETED',
+      tick: this.tickCount,
+      rewardGold: res.rewardGold,
+      rewardDust: res.rewardDust,
+      bountiesCompleted: this.playability.bountiesCompleted,
+      streakMult: res.streakMult,
+    });
+    // Spawn a celebratory interactive Treasure Chest on the battlefield!
+    if (this.tactical.objects.length < 3) {
+      this.tactical.objects.push({
+        id: `bounty_chest_${this.tickCount}`,
+        kind: 'TREASURE_CHEST',
+        name: 'Bounty War Chest',
+        zhName: '悬赏鎏金宝箱',
+        x: 2.2 + (this.tacticalRng.next() - 0.5) * 3.0,
+        z: (this.tacticalRng.next() - 0.5) * 3.0,
+        remainingTicks: 180,
+        totalTicks: 180,
+      });
+    }
+    this.pushLog(
+      'LOOT',
+      `Live Bounty Completed (${res.streakMult.toFixed(2)}x Streak)! +${res.rewardGold}g, +${res.rewardDust} Arcane Dust & Bonus War Chest!`,
+    );
+  }
+
+  public soundNextWaveHorn(outEvents?: SimEvent[]): boolean {
+    if (!this.wavePacing.inRespite) return false;
+    const isBoss = this.wavePacing.nextIsBossWave;
+    soundHornStartNextWave(this.wavePacing);
+    this.hardcore.campRestActive = false;
+    this.hardcore.campRestRemainingTicks = 0;
+    this.spawnDelayTicks = 0;
+    // Restore party to full vitality upon sounding the Warhorn after camp prep
+    for (const h of this.party) {
+      h.hp = h.maxHp;
+      if (h.resourceType === 'MANA' || h.resourceType === 'ENERGY' || h.resourceType === 'FOCUS') {
+        h.resource = h.maxResource;
+      }
+    }
+    if (this.mode === 'DUNGEON') {
+      const dungeon = DUNGEONS[this.dungeonId] ?? DUNGEONS.irondeep_mines;
+      if (this.dungeonEncounterIndex + 1 < dungeon.encounters.length) {
+        this.spawnDungeonEncounter(this.dungeonEncounterIndex + 1);
+      } else {
+        this.spawnDungeonEncounter(0);
+      }
+    } else {
+      const zoneLinked = getZone(this.zoneId).linkedDungeonId;
+      if (this.autoPushDungeon && zoneLinked && this.isDungeonUnlocked(zoneLinked)) {
+        this.enterDungeon(zoneLinked);
+      } else {
+        this.spawnFieldWave();
+      }
+    }
+    outEvents?.push({
+      type: 'WAVE_HORN_SOUNDED',
+      tick: this.tickCount,
+      waveNumber: this.wavePacing.currentWave,
+      isBossWave: isBoss,
+    });
+    this.pushLog(
+      'ALERT',
+      isBoss
+        ? `Warhorn sounded! Engaging Dungeon Boss (Wave ${this.wavePacing.currentWave})!`
+        : `Warhorn sounded! Engaging Wave ${this.wavePacing.currentWave}!`,
+    );
     return true;
   }
 
@@ -2969,16 +3591,18 @@ export class CombatEngine {
     const evList = outEvents ?? [];
     let totalDamage = 0;
 
-    // Execute species-specific Beast Soul Ultimate
+    // Execute species-specific Beast Soul Ultimate (CC-disciplined: skip breakable-CC mobs while active mobs remain)
+    const activeNonCC = livingEnemies.filter((e) => !hasBreakableCC(e));
+    const soulPool = activeNonCC.length > 0 ? activeNonCC : livingEnemies;
     const primary =
-      livingEnemies.find((e) => e.id === this.manualControl.hardTargetId) ?? livingEnemies[0];
+      soulPool.find((e) => e.id === this.manualControl.hardTargetId) ?? soulPool[0];
 
     if (def.beastSoulKind === 'CRIT_BLEED') {
       const dmg = Math.round(specs.beastSoulDamage * 1.45);
       totalDamage += dmg;
       this.applyDamage(mc, primary, dmg, `pet_soul_${def.id}`, def.beastSoulNameEn, def.beastSoulSchool, true, 0.7, 0, false, evList);
     } else {
-      for (const enemy of livingEnemies) {
+      for (const enemy of soulPool) {
         if (enemy.hp <= 0) continue;
         const dmg = Math.max(1, Math.round(specs.beastSoulDamage * this.rng.range(0.92, 1.08)));
         totalDamage += dmg;
@@ -3123,10 +3747,12 @@ export class CombatEngine {
       return;
     }
 
-    // Priority 2: Combat assist (only when full squad or pet explicitly assisting; keeps solo Lv 1 TTK authentic!)
+    // Priority 2: Combat assist (CC-disciplined: pet never breaks Polymorph/Sap/Trap while active mobs remain!)
     if (livingEnemies.length > 0 && (livingPlayers.length > 1 || pet.level > 1)) {
+      const nonCC = livingEnemies.filter((e) => !hasBreakableCC(e));
+      const pool = nonCC.length > 0 ? nonCC : livingEnemies;
       const target =
-        livingEnemies.find((e) => e.id === this.manualControl.hardTargetId) ?? livingEnemies[0];
+        pool.find((e) => e.id === this.manualControl.hardTargetId) ?? pool[0];
       const dist = distanceXZ(pet.pos, target.pos);
       if (dist > 2.2) {
         const dx = target.pos.x - pet.pos.x;
@@ -3319,19 +3945,23 @@ export class CombatEngine {
     for (let i = 0; i < livingPlayers.length; i++) {
       const hero = livingPlayers[i];
 
-      // Main Character manual WASD or Click-to-Move overrides auto-positioning immediately!
+      // Main Character manual WASD or Click-to-Move overrides auto-positioning immediately — NEVER fights the player!
       if (hero.isMainCharacter) {
         const { dx, dz } = this.manualControl.moveInput;
         if (Math.hypot(dx, dz) > 0.01) {
-          hero.castState = null; // Moving cancels stationary cast just like classic WoW
-          hero.pos.x = Math.max(-8.8, Math.min(8.8, hero.pos.x + dx * hero.moveSpeed * 1.35));
-          hero.pos.z = Math.max(-8.8, Math.min(8.8, hero.pos.z + dz * hero.moveSpeed * 1.35));
+          hero.castState = null; // Moving cancels stationary cast just like classic WoW (instant skills & melee keep swinging!)
+          hero.pos.x = Math.max(-16.5, Math.min(16.5, hero.pos.x + dx * hero.moveSpeed * 1.45));
+          hero.pos.z = Math.max(-16.5, Math.min(16.5, hero.pos.z + dz * hero.moveSpeed * 1.45));
           hero.facing = Math.atan2(dx, dz);
+          this.mcHoldPos = { x: hero.pos.x, z: hero.pos.z };
+          this.mcHoldGraceTicks = 45;
           continue;
         }
         if (this.manualControl.moveTargetPos) {
           const distToClick = distanceXZ(hero.pos, this.manualControl.moveTargetPos);
           if (distToClick <= 0.25) {
+            this.mcHoldPos = { x: hero.pos.x, z: hero.pos.z };
+            this.mcHoldGraceTicks = 45;
             this.manualControl.moveTargetPos = null;
           } else {
             hero.castState = null;
@@ -3339,7 +3969,7 @@ export class CombatEngine {
               hero,
               this.manualControl.moveTargetPos.x,
               this.manualControl.moveTargetPos.z,
-              hero.moveSpeed * 1.35,
+              hero.moveSpeed * 1.45,
             );
             hero.facing = Math.atan2(
               this.manualControl.moveTargetPos.x - hero.pos.x,
@@ -3348,9 +3978,16 @@ export class CombatEngine {
             continue;
           }
         }
+        // Hold-Ground: once the player manually walks or clicks to a spot, MC stays planted there instead of running back into fire!
+        if (this.mcHoldPos) {
+          if (primaryEnemy) {
+            hero.facing = Math.atan2(primaryEnemy.pos.x - hero.pos.x, primaryEnemy.pos.z - hero.pos.z);
+          }
+          continue;
+        }
       }
 
-      // Active Rally Banner pulls all companions (and idle MC) to the safe banner point!
+      // Active Rally Banner pulls all companions (and idle MC without manual hold) to the safe banner point!
       if (banner && (!hero.isMainCharacter || this.manualControl.controlMode === 'FULL_IDLE')) {
         const offsetAngle = i * 1.25;
         const bx = banner.x + Math.cos(offsetAngle) * 1.1;
@@ -3372,14 +4009,44 @@ export class CombatEngine {
         continue;
       }
 
+      const mainTank = livingPlayers.find((p) => p.role === 'TANK') ?? null;
+
       if (hero.role === 'TANK' && primaryEnemy) {
         const target = livingEnemies.find((e) => e.id === hero.currentTargetId) ?? primaryEnemy;
         const zOffset = i === 0 ? 0.5 : -0.7;
-        this.moveToward(hero, target.pos.x - 1.9, target.pos.z + zOffset, hero.moveSpeed);
+        // Hold disciplined frontline while incoming wave marches across the road into player territory!
+        const engageX = target.pos.x > 8.2 ? Math.min(2.6, target.pos.x - 1.9) : target.pos.x - 1.9;
+        this.moveToward(hero, engageX, target.pos.z + zOffset, hero.moveSpeed);
         hero.facing = Math.atan2(target.pos.x - hero.pos.x, target.pos.z - hero.pos.z);
+        // Authentic Main Tank Opening Intercept: lock threat on fresh enemies stepping into melee zone so healer/rogue don't get sniped
+        for (let ei = 0; ei < livingEnemies.length; ei++) {
+          const e = livingEnemies[ei];
+          if ((e.threatTable[hero.id] ?? 0) < 35) {
+            const edx = hero.pos.x - e.pos.x;
+            const edz = hero.pos.z - e.pos.z;
+            if (edx * edx + edz * edz <= 19.36) {
+              e.threatTable[hero.id] = 65;
+              if (e.currentTargetId !== hero.id) {
+                e.currentTargetId = hero.id;
+              }
+            }
+          }
+        }
       } else if (hero.classId === 'SHADOWBLADE' && primaryEnemy) {
         const target = livingEnemies.find((e) => e.id === hero.currentTargetId) ?? primaryEnemy;
-        this.moveToward(hero, target.pos.x + 1.4, target.pos.z - 1.2, hero.moveSpeed);
+        const tankLocked =
+          !mainTank ||
+          (target.threatTable[mainTank.id] ?? 0) >= 25 ||
+          distanceXZ(mainTank.pos, target.pos) <= 3.6;
+        if (!tankLocked && mainTank) {
+          // Wait behind Main Tank until Tank secures aggro — zero level-1 rogue face-pull suicide!
+          this.moveToward(hero, mainTank.pos.x - 1.4, mainTank.pos.z - 1.2, hero.moveSpeed);
+        } else {
+          // Slip cleanly strictly BEHIND enemy's facing vector for authentic backstab flanking!
+          const backX = target.pos.x - Math.sin(target.facing) * 1.45;
+          const backZ = target.pos.z - Math.cos(target.facing) * 1.45;
+          this.moveToward(hero, backX, backZ, hero.moveSpeed * 1.08);
+        }
         hero.facing = Math.atan2(target.pos.x - hero.pos.x, target.pos.z - hero.pos.z);
       } else if (primaryEnemy) {
         const sp = getSpawnForHero(hero, i);
@@ -3390,7 +4057,7 @@ export class CombatEngine {
 
     for (let i = 0; i < livingEnemies.length; i++) {
       const enemy = livingEnemies[i];
-      if (enemy.castState) continue;
+      if (enemy.castState || isUnitIncapacitated(enemy) || isUnitRooted(enemy)) continue;
       const target = livingPlayers.find((p) => p.id === enemy.currentTargetId) ?? livingPlayers[0];
       if (!target) continue;
       const dist = distanceXZ(enemy.pos, target.pos);
@@ -3399,7 +4066,9 @@ export class CombatEngine {
         const angleOffset = (i - (livingEnemies.length - 1) / 2) * 0.45;
         const desiredX = target.pos.x + Math.cos(angleOffset) * (stopDist * 0.9);
         const desiredZ = target.pos.z + Math.sin(angleOffset) * (stopDist * 0.9);
-        this.moveToward(enemy, desiredX, desiredZ, enemy.moveSpeed);
+        // Brisk march-in cadence while approaching from across the clearing into combat range
+        const approachMult = enemy.pos.x > 7.5 ? 1.55 : 1.0;
+        this.moveToward(enemy, desiredX, desiredZ, enemy.moveSpeed * approachMult);
       }
       enemy.facing = Math.atan2(target.pos.x - enemy.pos.x, target.pos.z - enemy.pos.z);
     }
@@ -3411,8 +4080,8 @@ export class CombatEngine {
     const dist = Math.hypot(dx, dz);
     if (dist <= 0.08) return;
     const step = Math.min(dist, speed);
-    unit.pos.x = Math.max(-8.8, Math.min(8.8, unit.pos.x + (dx / dist) * step));
-    unit.pos.z = Math.max(-8.8, Math.min(8.8, unit.pos.z + (dz / dist) * step));
+    unit.pos.x = Math.max(-16.5, Math.min(16.5, unit.pos.x + (dx / dist) * step));
+    unit.pos.z = Math.max(-16.5, Math.min(16.5, unit.pos.z + (dz / dist) * step));
   }
 
   private tryConsumeManualQueuedSkill(
@@ -3487,6 +4156,12 @@ export class CombatEngine {
     enemies: UnitState[],
     events: SimEvent[],
   ): void {
+    // Incapacitated units (Polymorph / Sap / Freezing Trap / Stun) cannot cast or attack!
+    if (isUnitIncapacitated(actor)) {
+      actor.castState = null;
+      return;
+    }
+
     // 0. Main Character 400ms Manual Spell Queue overrides immediately (even mid-idle!)
     if (actor.isMainCharacter && this.manualControl.queuedSkill) {
       if (this.tryConsumeManualQueuedSkill(actor, allies, enemies, events)) {
@@ -3494,21 +4169,42 @@ export class CombatEngine {
       }
     }
 
-    // 1. Check active cast bar completion
+    // 1. Check active cast bar completion & Classic Healer Stop-Cast Anti-Overheal discipline
     if (actor.castState) {
       if (actor.isPlayer && !(actor.isMainCharacter && this.manualControl.controlMode === 'FULL_MANUAL')) {
+        const activeSkill = getSkill(actor.castState.skillId, this.customSkillLookup);
+        if (shouldCancelOverhealCast(actor, allies, activeSkill)) {
+          const cancelledName = actor.castState.skillName;
+          actor.castState = null;
+          events.push({
+            type: 'CAST_CANCELLED',
+            tick: this.tickCount,
+            unitId: actor.id,
+            skillName: cancelledName,
+            reason: 'OVERHEAL_SAVE',
+          });
+          this.pushLog('HEAL', `${actor.name} stop-cast ${cancelledName} (target topped — Mana conserved!).`);
+          return;
+        }
+
         const urgent = evaluateGambits(actor, allies, enemies, {
           customSkills: this.customSkillLookup,
           hardTargetId: this.manualControl.hardTargetId,
           autoCastFilter: actor.isMainCharacter ? this.manualControl.autoCastSlots : undefined,
         });
-        if (urgent && urgent.skill.offGcd && urgent.skill.kind === 'INTERRUPT') {
-          actor.castState = null;
-          this.executeSkill(actor, urgent.skill, urgent.target, allies, enemies, events);
-          return;
+        if (urgent && urgent.skill.offGcd) {
+          if (urgent.skill.kind === 'INTERRUPT') {
+            actor.castState = null;
+            this.executeSkill(actor, urgent.skill, urgent.target, allies, enemies, events);
+            return;
+          }
+          if (urgent.skill.kind === 'THREAT_DROP') {
+            this.executeSkill(actor, urgent.skill, urgent.target, allies, enemies, events);
+          }
         }
       }
 
+      if (!actor.castState) return;
       actor.castState.remainingTicks -= 1;
       if (actor.castState.remainingTicks <= 0) {
         const finished = actor.castState;
@@ -3571,18 +4267,14 @@ export class CombatEngine {
       }
     }
 
-    // 3. Auto-attack swing timer
+    // 3. Auto-attack swing timer (CC-disciplined for Players so white hits never break Polymorph/Sap/Trap!)
     if (!actor.castState && actor.autoAttackTimerTicks <= 0) {
       const livingEnemies = enemies.filter((e) => e.hp > 0);
-      const hardTarget =
-        actor.isPlayer && this.manualControl.hardTargetId
-          ? livingEnemies.find((e) => e.id === this.manualControl.hardTargetId)
-          : undefined;
-      const target =
-        hardTarget ??
-        livingEnemies.find((e) => e.id === actor.currentTargetId) ??
-        livingEnemies.find((e) => e.isBoss) ??
-        livingEnemies[0];
+      const target = actor.isPlayer
+        ? selectCCDisciplinedPrimaryTarget(actor, livingEnemies, this.manualControl.hardTargetId)
+        : livingEnemies.find((e) => e.id === actor.currentTargetId) ??
+          livingEnemies.find((e) => e.isBoss) ??
+          livingEnemies[0];
 
       if (target && distanceXZ(actor.pos, target.pos) <= actor.attackRange + 0.7) {
         actor.currentTargetId = target.id;
@@ -3699,7 +4391,13 @@ export class CombatEngine {
     if (swingSpec) {
       raw *= swingSpec.perSwingDamageMult;
     }
+    const waveMod = getWaveBlessingModifiers(this.wavePacing);
     raw *= atkDerived.damageMult * this.rng.range(0.92, 1.08);
+    if (actor.isPlayer) {
+      raw *= waveMod.damageMult;
+    } else if (target.isPlayer) {
+      raw *= waveMod.damageTakenMult;
+    }
 
     // Classic Glancing Blow (Player melee white hits vs higher-level mobs)
     let isGlancing = false;
@@ -3809,7 +4507,20 @@ export class CombatEngine {
     enemies: UnitState[],
     events: SimEvent[],
   ): void {
-    if (skill.resourceCost > 0) {
+    const isEmpoweredProc = Boolean(
+      actor.isMainCharacter && consumeEmpoweredProc(this.playability, skill.id),
+    );
+    if (isEmpoweredProc) {
+      events.push({
+        type: 'EMPOWERED_PROC_CAST',
+        tick: this.tickCount,
+        actorId: actor.id,
+        skillId: skill.id,
+        skillName: skill.name,
+        x: actor.pos.x,
+        z: actor.pos.z,
+      });
+    } else if (skill.resourceCost > 0) {
       if (actor.resource < skill.resourceCost) return;
       actor.resource = Math.max(0, actor.resource - skill.resourceCost);
       if (actor.resourceType === 'MANA') {
@@ -3818,7 +4529,9 @@ export class CombatEngine {
     }
 
     if (skill.cooldownTicks > 0) {
-      actor.cooldowns[skill.id] = skill.cooldownTicks;
+      actor.cooldowns[skill.id] = isEmpoweredProc
+        ? Math.floor(skill.cooldownTicks * 0.5)
+        : skill.cooldownTicks;
     }
 
     const rwAuras = this.getRunewordAuras();
@@ -3844,15 +4557,109 @@ export class CombatEngine {
       actor.resource = Math.min(actor.maxResource, actor.resource + skill.focusGain);
     }
 
-    // Handle TAUNT
+    // Handle TAUNT (Classic Threat Equalization + Diminishing Returns)
     if (skill.kind === 'TAUNT') {
-      const maxThreat = Math.max(0, ...Object.values(target.threatTable));
-      target.threatTable[actor.id] = Math.max(10, Math.round(maxThreat * 1.1) + 5);
-      target.tauntedByUnitId = actor.id;
-      target.tauntRemainingTicks = 30;
-      target.currentTargetId = actor.id;
+      const res = resolveTauntApplication(
+        actor,
+        target,
+        allies.filter((a) => a.hp > 0),
+        this.tickCount,
+      );
+      if (res.immune) {
+        this.pushLog('COMBAT', `${target.name} is immune to ${actor.name}'s Taunt (Diminishing Returns)!`);
+        return;
+      }
       events.push({ type: 'TAUNT', tick: this.tickCount, sourceId: actor.id, targetId: target.id });
-      this.pushLog('COMBAT', `${actor.name} taunts ${target.name}!`);
+      const drSuffix = res.drLevel > 1 ? ` (DR ${res.drLevel}: ${(res.durationTicks / 10).toFixed(1)}s)` : '';
+      this.pushLog('COMBAT', `${actor.name} taunts ${target.name}${drSuffix}!`);
+      return;
+    }
+
+    // Handle CROWD CONTROL (Polymorph / Sap / Freezing Trap with Classic DR & Boss Immunity)
+    if (skill.kind === 'CC') {
+      const ccKind = skill.ccKind ?? 'INCAPACITATE';
+      const baseDur = skill.ccDurationTicks ?? 60;
+      const ccRes = resolveCrowdControlApplication(target, ccKind, baseDur, this.tickCount);
+      if (!ccRes.applied) {
+        const why = ccRes.immuneReason === 'BOSS_IMMUNE' ? 'Boss Immune' : 'Diminishing Returns Immune';
+        this.pushLog('COMBAT', `${target.name} resisted ${actor.name}'s ${skill.name} (${why})!`);
+        return;
+      }
+      target.castState = null;
+      this.applyBuffToUnit(target, {
+        id: `cc_${skill.id}`,
+        name: skill.name,
+        stacks: 1,
+        remainingTicks: ccRes.durationTicks,
+        totalTicks: ccRes.durationTicks,
+        sourceId: actor.id,
+        isDebuff: true,
+        ccKind,
+        breakOnDamage: skill.ccBreakOnDamage ?? true,
+      });
+      events.push({
+        type: 'CC_APPLIED',
+        tick: this.tickCount,
+        sourceId: actor.id,
+        targetId: target.id,
+        skillId: skill.id,
+        skillName: skill.name,
+        ccKind,
+        durationTicks: ccRes.durationTicks,
+        drLevel: ccRes.drLevel,
+      });
+      this.pushLog(
+        'ALERT',
+        `${actor.name} incapacitated ${target.name} with ${skill.name} (${(ccRes.durationTicks / 10).toFixed(1)}s)!`,
+      );
+      return;
+    }
+
+    // Handle THREAT_DROP (Classic Priest Fade temporary suppression, Rogue Feint, Hunter Feign Death)
+    if (skill.kind === 'THREAT_DROP') {
+      const dropPct = skill.threatDropPct ?? 0.35;
+      const isTemporary = Boolean(skill.fadeDurationTicks && skill.fadeDurationTicks > 0);
+      if (isTemporary && skill.fadeDurationTicks) {
+        this.applyBuffToUnit(actor, {
+          id: skill.id,
+          name: skill.name,
+          stacks: 1,
+          remainingTicks: skill.fadeDurationTicks,
+          totalTicks: skill.fadeDurationTicks,
+          sourceId: actor.id,
+          threatSuppressionPct: dropPct,
+          threatSuppressionFlat: skill.fadeFlatSuppression ?? 200,
+        });
+      } else {
+        applyPermanentThreatDrop(
+          actor,
+          target.isPlayer ? null : target,
+          enemies,
+          dropPct,
+          Boolean(skill.threatDropAllEnemies),
+        );
+      }
+      // Immediately re-evaluate enemy aggro so enemies snap back to the Tank cleanly!
+      const livingPlayersNow = allies.filter((a) => a.hp > 0);
+      for (const e of enemies) {
+        if (e.hp > 0 && !isUnitIncapacitated(e)) {
+          e.currentTargetId = resolveStickyAggroTarget(e, livingPlayersNow);
+        }
+      }
+      events.push({
+        type: 'THREAT_DROP',
+        tick: this.tickCount,
+        sourceId: actor.id,
+        skillName: skill.name,
+        reductionPct: Math.round(dropPct * 100),
+        temporary: isTemporary,
+      });
+      this.pushLog(
+        'COMBAT',
+        isTemporary
+          ? `${actor.name} casts ${skill.name} — threat suppressed for ${(skill.fadeDurationTicks! / 10).toFixed(1)}s!`
+          : `${actor.name} uses ${skill.name} (-${Math.round(dropPct * 100)}% Threat)!`,
+      );
       return;
     }
 
@@ -3871,6 +4678,13 @@ export class CombatEngine {
           interruptedSkillId: interrupted.skillId,
           interruptedSkillName: interrupted.skillName,
         });
+        if (actor.isPlayer && !target.isPlayer) {
+          this.applyBossStaggerHit(target, 80, events, true);
+          if (this.party.length >= 2) {
+            triggerPerfectCounterWindow(this.playability, 24);
+            this.handleBountyProgress('PERFECT_COUNTER', 1, events);
+          }
+        }
         this.pushLog('ALERT', `${actor.name} interrupted ${target.name}’s ${interrupted.skillName} with ${skill.name}!`);
       }
       if (skill.basePower > 0) {
@@ -3927,9 +4741,11 @@ export class CombatEngine {
     if (skill.kind === 'HEAL') {
       const targets = skill.targetType === 'AOE_ALLY' ? allies.filter((a) => a.hp > 0) : [target];
       for (const ally of targets) {
-        let raw = (skill.basePower + (skill.spScale ?? 0) * atkDerived.spellPower) * atkDerived.healMult;
+        const waveHealMod = actor.isPlayer ? getWaveBlessingModifiers(this.wavePacing).healMult : 1;
+        let raw = (skill.basePower + (skill.spScale ?? 0) * atkDerived.spellPower) * atkDerived.healMult * waveHealMod;
         raw *= this.rng.range(0.95, 1.05);
-        const isCrit = this.rng.chance(atkDerived.spellCritChance + (skill.bonusCritPct ?? 0) / 100);
+        const waveCritMod = actor.isPlayer ? getWaveBlessingModifiers(this.wavePacing).critBonusPct / 100 : 0;
+        const isCrit = this.rng.chance(atkDerived.spellCritChance + (skill.bonusCritPct ?? 0) / 100 + waveCritMod);
         if (isCrit) raw *= 1.5;
         const healAmt = Math.max(1, Math.round(raw));
         const before = ally.hp;
@@ -3992,8 +4808,13 @@ export class CombatEngine {
       return;
     }
 
-    // Handle DAMAGE / AOE_ENEMY
-    const targets = skill.targetType === 'AOE_ENEMY' ? enemies.filter((e) => e.hp > 0) : [target];
+    // Handle DAMAGE / AOE_ENEMY (Classic CC Discipline: player AoE skips breakable-CC'd mobs while active mobs exist)
+    const rawTargets = skill.targetType === 'AOE_ENEMY' ? enemies.filter((e) => e.hp > 0) : [target];
+    const nonCCTargets =
+      actor.isPlayer && skill.targetType === 'AOE_ENEMY'
+        ? rawTargets.filter((e) => !hasBreakableCC(e))
+        : rawTargets;
+    const targets = nonCCTargets.length > 0 ? nonCCTargets : rawTargets;
     let totalDamageDealt = 0;
 
     for (const victim of targets) {
@@ -4009,7 +4830,16 @@ export class CombatEngine {
         skill.basePower +
         (skill.apScale ?? 0) * atkDerived.attackPower +
         (skill.spScale ?? 0) * atkDerived.spellPower;
+      const waveDmgMod = getWaveBlessingModifiers(this.wavePacing);
       raw *= atkDerived.damageMult * this.rng.range(0.94, 1.06);
+      if (actor.isPlayer) {
+        raw *= waveDmgMod.damageMult;
+        if (isEmpoweredProc) {
+          raw *= 1.65;
+        }
+      } else if (victim.isPlayer) {
+        raw *= waveDmgMod.damageTakenMult;
+      }
 
       // Forged Execute Rune Bonus (<35% HP)
       if (skill.executeBonusPct && victim.hp / Math.max(1, victim.maxHp) < 0.35) {
@@ -4059,10 +4889,10 @@ export class CombatEngine {
             type: 'COMBO_TRIGGERED',
             tick: this.tickCount,
             comboId: 'combo_rupture',
-            label: 'BLEEDING RUPTURE!',
+            label: '撕裂重创！',
             targetId: victim.id,
           });
-          this.pushLog('COMBAT', `COMBO! ${actor.name} opened Bleeding Rupture on Sundered ${victim.name}!`);
+          this.pushLog('COMBAT', `连携爆发！${actor.name} 对破甲目标触发了【撕裂重创】！`);
         }
 
         // 3. Sanctified Conduit: Holy Fire + Dawnbringer Judgement -> 4% Party Mana Restore
@@ -4073,10 +4903,10 @@ export class CombatEngine {
             type: 'COMBO_TRIGGERED',
             tick: this.tickCount,
             comboId: 'combo_sanctified_mana',
-            label: '+4% PARTY MANA!',
+            label: '+4% 全队法力!',
             targetId: victim.id,
           });
-          this.pushLog('HEAL', `COMBO! ${actor.name}'s Judgement detonated Holy Fire (+4% Party Mana)!`);
+          this.pushLog('HEAL', `圣光连携！${actor.name} 的审判引爆神圣之火，回复全队 4% 法力！`);
         }
       }
 
@@ -4358,10 +5188,40 @@ export class CombatEngine {
     isCrushingBlow: boolean = false,
   ): void {
     let adjustedAmount = amount;
+    let triggeredCounterStrike = false;
     if (actor.isPlayer && !victim.isPlayer) {
       let dmgMult = 1 + Math.min(0.25, Math.max(0, this.tactical.comboCount - 10) * 0.01);
       if (this.tactical.heroismTicks > 0) dmgMult *= 1.35;
       if (this.tactical.activeShrine?.kind === 'SHRINE_FRENZY') dmgMult *= 1.25;
+      if (this.party.length >= 2 && this.tickCount > 0) {
+        const stanceMod = WARBAND_STANCES[this.playability.stance];
+        const feverMod = getFeverModifiers(this.playability);
+        dmgMult *= stanceMod.damageMult * (1 + feverMod.hasteBonus * 0.45);
+        // Boss / Elite Stagger Break Vulnerability (+50% damage taken while broken!)
+        if ((victim.staggeredTicks ?? 0) > 0) {
+          dmgMult *= 1.5;
+        }
+        // Perfect Dodge Counter-Window ("极限闪反": 2.5x guaranteed crit!)
+        if (!isAoE && !skillId.startsWith('synergy_') && consumePerfectCounterStrike(this.playability)) {
+          dmgMult *= 2.5;
+          isCrit = true;
+          triggeredCounterStrike = true;
+        }
+      }
+      // Classic Warcraft Flanking / Backstab Positional Bonus (+15% when striking behind target!)
+      if (school === 'PHYSICAL' && !isAoE) {
+        const toAtkX = actor.pos.x - victim.pos.x;
+        const toAtkZ = actor.pos.z - victim.pos.z;
+        const toAtkLen = Math.hypot(toAtkX, toAtkZ);
+        if (toAtkLen > 0.1) {
+          const faceX = Math.sin(victim.facing);
+          const faceZ = Math.cos(victim.facing);
+          const dot = (faceX * toAtkX + faceZ * toAtkZ) / toAtkLen;
+          if (dot < -0.25) {
+            dmgMult *= 1.15;
+          }
+        }
+      }
       adjustedAmount = Math.max(1, Math.round(adjustedAmount * dmgMult));
 
       // Build Warband Combo & Overdrive gauge
@@ -4373,10 +5233,133 @@ export class CombatEngine {
           Number((this.tactical.overdrivePct + (isCrit ? 3.5 : 1.4)).toFixed(2)),
         );
       }
+
+      if (triggeredCounterStrike) {
+        events.push({
+          type: 'PERFECT_COUNTER_STRIKE',
+          tick: this.tickCount,
+          actorId: actor.id,
+          targetId: victim.id,
+          x: victim.pos.x,
+          z: victim.pos.z,
+          damage: adjustedAmount,
+        });
+        this.tactical.dashCooldownTicks = Math.floor(this.tactical.dashCooldownTicks * 0.6);
+        this.applyBossStaggerHit(victim, 65, events, true);
+      } else if (
+        this.party.length >= 2 &&
+        this.tickCount > 0 &&
+        skillId !== 'auto_attack' &&
+        !skillId.startsWith('reaction_') &&
+        !skillId.startsWith('synergy_')
+      ) {
+        this.applyBossStaggerHit(victim, isCrit ? 9 : 6, events, false);
+      }
+
+      // Chance for MC Crits in 5-man combat to prime an Empowered Instant Proc
+      if (
+        actor.isMainCharacter &&
+        isCrit &&
+        this.party.length >= 2 &&
+        this.tickCount > 0 &&
+        this.playability.empoweredProcTicks <= 0 &&
+        this.tacticalRng.next() < 0.22
+      ) {
+        this.triggerMcSignatureProc();
+      }
+
+      // Elemental Chain Reactions & Arcane Echo 2pc Synergy (5-man squad combat only, non-recursive)
+      if (this.party.length >= 2 && !skillId.startsWith('reaction_') && !skillId.startsWith('synergy_')) {
+        const reaction = evaluateElementalReaction(this.elementalPrimers, victim.id, school, this.tickCount);
+        if (reaction) {
+          this.playability.reactionsTriggered += 1;
+          this.applyBossStaggerHit(victim, 24, events, false);
+          this.triggerMcSignatureProc();
+          const burstDmg = Math.max(12, Math.round(adjustedAmount * reaction.bonusDamageMult));
+          events.push({
+            type: 'ELEMENTAL_REACTION',
+            tick: this.tickCount,
+            reactionId: reaction.reactionId,
+            targetId: victim.id,
+            x: victim.pos.x,
+            z: victim.pos.z,
+            school: reaction.school,
+            labelZh: reaction.labelZh,
+            labelEn: reaction.labelEn,
+            damage: burstDmg,
+          });
+          for (const nearby of this.enemies) {
+            if (nearby.hp <= 0 || distanceXZ(nearby.pos, victim.pos) > reaction.aoeRadius) continue;
+            // Respect Classic MMORPG CC-discipline: never splash-break Polymorphed/Incapacitated secondary mobs!
+            if (nearby.id !== victim.id && nearby.buffs.some((b) => b.ccKind === 'INCAPACITATE')) {
+              continue;
+            }
+            const effBurst = nearby.isBoss ? Math.max(8, Math.round(burstDmg * 0.35)) : burstDmg;
+            nearby.hp = Math.max(0, nearby.hp - effBurst);
+            events.push({
+              type: 'DAMAGE',
+              tick: this.tickCount,
+              sourceId: actor.id,
+              targetId: nearby.id,
+              skillId: `reaction_${reaction.reactionId.toLowerCase()}`,
+              skillName: reaction.labelEn,
+              amount: effBurst,
+              isCrit: true,
+              isBlock: false,
+              school: reaction.school,
+              isAoE: true,
+            });
+          }
+          if (reaction.partyHealRatio > 0) {
+            const healVal = Math.max(10, Math.round(burstDmg * reaction.partyHealRatio));
+            for (const ally of this.party) {
+              if (ally.hp > 0 && ally.hp < ally.maxHp) {
+                ally.hp = Math.min(ally.maxHp, ally.hp + healVal);
+              }
+            }
+          }
+          this.handleBountyProgress('ELEMENTAL_COMBOS', 1, events);
+        }
+
+        // Arcane Echo 2pc Synergy: 28% chance on non-auto abilities to echo +55% bonus damage
+        if (
+          !isAoE &&
+          skillId !== 'auto_attack' &&
+          this.playability.activeSynergies.includes('ARCANE_ECHO') &&
+          this.tacticalRng.next() < 0.28
+        ) {
+          const echoDmg = Math.max(8, Math.round(adjustedAmount * 0.55));
+          victim.hp = Math.max(0, victim.hp - echoDmg);
+          events.push({
+            type: 'DAMAGE',
+            tick: this.tickCount,
+            sourceId: actor.id,
+            targetId: victim.id,
+            skillId: 'synergy_arcane_echo',
+            skillName: 'Arcane Echo',
+            amount: echoDmg,
+            isCrit: false,
+            isBlock: false,
+            school: 'ARCANE',
+            isAoE: false,
+          });
+        }
+      }
     } else if (!actor.isPlayer && victim.isPlayer) {
       // Tactical 5-Man Squad Threat Pressure: scale enemy blows in full party combat
       // (leaves solo 1v1 Lv1 TTK calibration untouched when party.length === 1!)
       let drMult = this.party.length >= 2 ? 2.65 : 1;
+      if (
+        this.mode === 'FIELD' &&
+        this.party.length >= 2 &&
+        victim.level <= 3 &&
+        (this.zoneId === 'sunspire_woods' || this.zoneId === 'stormwind_citadel')
+      ) {
+        drMult *= victim.level === 1 ? 0.45 : victim.level === 2 ? 0.62 : 0.78;
+      }
+      if (this.party.length >= 2) {
+        drMult *= WARBAND_STANCES[this.playability.stance].damageTakenMult;
+      }
       if (this.tactical.aegisWallTicks > 0) drMult *= 0.52;
       if (this.tactical.activeShrine?.kind === 'SHRINE_AEGIS') drMult *= 0.65;
       // Overhaul 3: Mounted Horse Barding Armor DR + Classic Daze dismount check
@@ -4393,6 +5376,12 @@ export class CombatEngine {
         }
       }
       adjustedAmount = Math.max(1, Math.round(adjustedAmount * drMult));
+
+      // Vanguard 2pc Synergy: reflect 15% thorns damage back to melee attackers
+      if (this.party.length >= 2 && this.playability.activeSynergies.includes('VANGUARD') && actor.hp > 0) {
+        const thornsDmg = Math.max(4, Math.round(adjustedAmount * 0.15));
+        actor.hp = Math.max(0, actor.hp - thornsDmg);
+      }
 
       // Frontline Cleave Splash: enemy swings cleave 34% damage onto 1 nearby ally in 5-man fights
       if (!isAoE && !this.warRig.deployed && this.party.length >= 2) {
@@ -4452,8 +5441,8 @@ export class CombatEngine {
           h.hp = Math.max(1, Math.min(h.hp, Math.round(h.maxHp * 0.65)));
           const angle = (i / Math.max(1, this.party.length)) * Math.PI * 2;
           h.pos = {
-            x: Math.max(-8.2, Math.min(8.2, this.warRig.pos.x + Math.cos(angle) * 1.8)),
-            z: Math.max(-8.2, Math.min(8.2, this.warRig.pos.z + Math.sin(angle) * 1.8)),
+            x: Math.max(-15.5, Math.min(15.5, this.warRig.pos.x + Math.cos(angle) * 1.8)),
+            z: Math.max(-15.5, Math.min(15.5, this.warRig.pos.z + Math.sin(angle) * 1.8)),
           };
         }
         events.push({
@@ -4468,6 +5457,21 @@ export class CombatEngine {
     }
 
     victim.hp = Math.max(0, victim.hp - amount);
+
+    // Classic Break-on-Damage CC: any direct damage wakes up Polymorph / Sap / Freezing Trap!
+    if (amount > 0 && victim.hp > 0 && !victim.isPlayer) {
+      const brokenCC = breakCrowdControlOnDamage(victim);
+      for (const ccName of brokenCC) {
+        events.push({
+          type: 'CC_BROKEN',
+          tick: this.tickCount,
+          targetId: victim.id,
+          breakerId: actor.id,
+          ccName,
+        });
+        this.pushLog('ALERT', `${actor.name}'s ${skillName} broke ${ccName} on ${victim.name}!`);
+      }
+    }
 
     if (actor.isPlayer) {
       this.recordDamageMeter(actor.id, amount);
@@ -4557,8 +5561,21 @@ export class CombatEngine {
       this.hardcore.restedXpPool = Math.max(0, this.hardcore.restedXpPool - xpBreakdown.restedConsumed);
     }
     const fortuneMult = this.tactical.activeShrine?.kind === 'SHRINE_FORTUNE' ? 2.0 : 1.0;
+    const waveGoldMult = getWaveBlessingModifiers(this.wavePacing).goldMult;
+    const feverRes = recordFeverKill(this.playability);
+    const feverGoldMult = 1 + getFeverModifiers(this.playability).goldMultBonus;
+    const goldenSynergyMult = this.playability.activeSynergies.includes('GOLDEN_CRUSADE') ? 1.45 : 1.0;
+    const wildBonusMult = enemy.isTreasureGoblin ? 8.5 : enemy.isRareElite ? 3.2 : 1.0;
     const goldGain = Math.round(
-      (arch?.goldReward ?? 6) * (1 + enemy.level * 0.1) * feastMult * (1 + gb.goldPct / 100) * fortuneMult,
+      (arch?.goldReward ?? 6) *
+        (1 + enemy.level * 0.1) *
+        feastMult *
+        (1 + gb.goldPct / 100) *
+        fortuneMult *
+        waveGoldMult *
+        feverGoldMult *
+        goldenSynergyMult *
+        wildBonusMult,
     );
 
     this.totalKills += 1;
@@ -4566,6 +5583,81 @@ export class CombatEngine {
       this.killsInZone[this.zoneId] = (this.killsInZone[this.zoneId] ?? 0) + 1;
     }
     this.gold += goldGain;
+    this.elementalPrimers.delete(enemy.id);
+
+    // Silver-Dragon Rare Elite & Golden Treasure Goblin guarantee Rare/Epic class gear + Arcane Dust burst!
+    if (enemy.isRareElite || enemy.isTreasureGoblin) {
+      const bonusDust = enemy.isTreasureGoblin ? 14 + enemy.level * 2 : 8 + enemy.level;
+      this.arcaneDust += bonusDust;
+      const rareDrop = generateLootItem(this.rng, enemy.level + 2, { isBoss: true });
+      if (rareDrop.rarity === 'COMMON' || rareDrop.rarity === 'POOR' || rareDrop.rarity === 'UNCOMMON') {
+        rareDrop.rarity = enemy.isTreasureGoblin ? 'EPIC' : 'RARE';
+      }
+      const autoSalvaged = this.inventory.length >= MAX_BAG_SLOTS;
+      if (!autoSalvaged) {
+        this.inventory.push(rareDrop);
+      } else {
+        this.gold += rareDrop.goldValue;
+        this.arcaneDust += rareDrop.dustValue;
+      }
+      events.push({
+        type: 'LOOT_DROPPED',
+        tick: this.tickCount,
+        item: rareDrop,
+        autoSalvaged,
+      });
+      this.pushLog(
+        'LOOT',
+        enemy.isTreasureGoblin
+          ? `Golden Treasure Goblin burst: +${goldGain}g, +${bonusDust} Dust & [${rareDrop.name}]!`
+          : `Silver-Dragon Rare Elite defeated: +${goldGain}g, +${bonusDust} Dust & [${rareDrop.name}]!`,
+      );
+    }
+
+    // Golden Crusade 2pc Synergy: +1 Arcane Dust every 5 kills
+    if (this.playability.activeSynergies.includes('GOLDEN_CRUSADE')) {
+      this.playability.goldenKillsCounter += 1;
+      if (this.playability.goldenKillsCounter >= 5) {
+        this.playability.goldenKillsCounter = 0;
+        this.arcaneDust += 1;
+      }
+    }
+
+    // Executioner 2pc Synergy: slain enemy detonates for 18% max HP AoE damage to nearby living foes
+    if (this.playability.activeSynergies.includes('EXECUTIONER')) {
+      const blastDmg = Math.max(15, Math.round(enemy.maxHp * 0.18));
+      for (const other of this.enemies) {
+        if (
+          other.id !== enemy.id &&
+          other.hp > 0 &&
+          !other.buffs.some((b) => b.ccKind === 'INCAPACITATE') &&
+          distanceXZ(other.pos, enemy.pos) <= 3.8
+        ) {
+          other.hp = Math.max(0, other.hp - blastDmg);
+          events.push({
+            type: 'DAMAGE',
+            tick: this.tickCount,
+            sourceId: mc?.id ?? this.party[0]?.id ?? 'party',
+            targetId: other.id,
+            skillId: 'synergy_executioner_blast',
+            skillName: 'Executioner Detonation',
+            amount: blastDmg,
+            isCrit: true,
+            isBlock: false,
+            school: 'FIRE',
+            isAoE: true,
+          });
+        }
+      }
+    }
+
+    // Advance live kill bounties
+    this.handleBountyProgress('SLAY_RAPID', 1, events);
+    this.handleBountyProgress('STANCE_TACTICIAN', 1, events);
+    if (feverRes.tierUp) {
+      const fDef = getFeverModifiers(this.playability);
+      this.pushLog('COMBAT', `Killstreak Fever -> ${fDef.nameEn} (${this.playability.feverKills}x)!`);
+    }
 
     // Mythic+ On-Death Affixes (Bolstering / Sanguine)
     if (this.endgame.mythic.active) {
@@ -4885,10 +5977,11 @@ export class CombatEngine {
   }
 
   private applyHealThreat(healerId: string, effectiveHeal: number): void {
-    const livingEnemies = this.enemies.filter((e) => e.hp > 0);
-    const perEnemy = calculateHealThreatPerEnemy(effectiveHeal, livingEnemies.length);
+    // Classic Rule: Heal threat splits only across active, non-incapacitated enemies (never wakes CC'd mobs)
+    const activeEnemies = this.enemies.filter((e) => e.hp > 0 && !isUnitIncapacitated(e));
+    const perEnemy = calculateHealThreatPerEnemy(effectiveHeal, activeEnemies.length);
     if (perEnemy <= 0) return;
-    for (const e of livingEnemies) {
+    for (const e of activeEnemies) {
       e.threatTable[healerId] = (e.threatTable[healerId] ?? 0) + perEnemy;
     }
   }
@@ -5346,7 +6439,16 @@ export class CombatEngine {
     const cutoff = this.tickCount - windowTicks;
     const elapsedSec = Math.max(1, Math.min(windowTicks, this.tickCount) / 10);
 
-    const primaryEnemy = this.enemies.find((e) => e.hp > 0 && e.isBoss) ?? this.enemies.find((e) => e.hp > 0);
+    const primaryEnemy =
+      (this.manualControl.hardTargetId
+        ? this.enemies.find((e) => e.id === this.manualControl.hardTargetId && e.hp > 0)
+        : undefined) ??
+      this.enemies.find((e) => e.hp > 0 && e.isBoss) ??
+      this.enemies.find((e) => e.hp > 0 && !isUnitIncapacitated(e)) ??
+      this.enemies.find((e) => e.hp > 0);
+
+    const livingParty = this.party.filter((p) => p.hp > 0);
+    const omenTable = computeOmenThreatTable(primaryEnemy, livingParty);
 
     return this.party.map((hero) => {
       const acc = this.meterMap.get(hero.id);
@@ -5362,7 +6464,8 @@ export class CombatEngine {
         for (const d of acc.damageWindow) recentDmg += d.amount;
         for (const h of acc.healWindow) recentHeal += h.amount;
       }
-      const threat = primaryEnemy ? Math.round(primaryEnemy.threatTable[hero.id] ?? 0) : 0;
+      const omen = omenTable[hero.id];
+      const threat = omen ? omen.effectiveThreat : primaryEnemy ? Math.round(primaryEnemy.threatTable[hero.id] ?? 0) : 0;
 
       return {
         unitId: hero.id,
@@ -5371,6 +6474,11 @@ export class CombatEngine {
         dps: Math.round(recentDmg / elapsedSec),
         hps: Math.round(recentHeal / elapsedSec),
         threat,
+        threatPct: omen?.threatPct ?? 0,
+        pullThresholdPct: omen?.pullThresholdPct ?? (hero.attackRange <= 3.5 ? 110 : 130),
+        isAggroHolder: omen?.isAggroHolder ?? false,
+        threatStatus: omen?.status ?? 'SAFE',
+        isFaded: omen?.isFaded ?? false,
         totalDamage: acc?.totalDamage ?? 0,
         totalHeal: acc?.totalHeal ?? 0,
       };
@@ -5439,11 +6547,11 @@ export class CombatEngine {
       partySynergies: evaluatePartySynergies(this.party),
       titanRelics: {
         unlockedEngravingIds: [...this.titanRelics.unlockedEngravingIds],
-        equippedEngravingsByUnit: JSON.parse(JSON.stringify(this.titanRelics.equippedEngravingsByUnit)),
+        equippedEngravingsByUnit: { ...this.titanRelics.equippedEngravingsByUnit },
         runeInventory: { ...this.titanRelics.runeInventory },
         socketedBases: this.titanRelics.socketedBases.map((b) => ({ ...b })),
         craftedRunewordIds: [...this.titanRelics.craftedRunewordIds],
-        legendaryQuests: JSON.parse(JSON.stringify(this.titanRelics.legendaryQuests)),
+        legendaryQuests: { ...this.titanRelics.legendaryQuests },
       },
       activeRunewordAuras: this.getRunewordAuras(),
       tactical: {
@@ -5475,9 +6583,27 @@ export class CombatEngine {
       },
       mountSpecs: this.getMountSpecs(),
       petSpecs: this.getPetSpecs(),
-      endgame: JSON.parse(JSON.stringify(this.endgame)),
+      endgame: {
+        ...this.endgame,
+        activeSiege: this.endgame.activeSiege ? { ...this.endgame.activeSiege } : null,
+        mythic: { ...this.endgame.mythic, activeAffixes: [...this.endgame.mythic.activeAffixes] },
+        raid: { ...this.endgame.raid },
+      },
       dawnLogs: this.dawnLogsTracker.getState(),
-      auctionHouse: JSON.parse(JSON.stringify(this.auctionHouse)),
+      auctionHouse: {
+        ...this.auctionHouse,
+        listings: this.auctionHouse.listings,
+      },
+      wavePacing: {
+        ...this.wavePacing,
+        shrineChoices: [...this.wavePacing.shrineChoices],
+      },
+      playability: {
+        ...this.playability,
+        synergyCounts: { ...this.playability.synergyCounts },
+        activeSynergies: [...this.playability.activeSynergies],
+        bounty: { ...this.playability.bounty },
+      },
       fellowRealm: {
         ...this.fellowRealm,
         players: this.fellowRealm.players.map((p) => ({
@@ -5664,13 +6790,16 @@ export class CombatEngine {
       Math.round(this.party.reduce((acc, p) => acc + p.level, 0) / Math.max(1, this.party.length)),
     );
     const archId = this.rng.pick(zone.enemyPool);
-    const elite = this.spawnEnemyFromArchetype(archId, avgLevel + 1, this.enemies.length, this.enemies.length + 1);
+    const elite = this.spawnEnemyFromArchetype(archId, avgLevel + 1, this.enemies.length, this.enemies.length + 1, true);
     elite.name = `★ Champion ${elite.name}`;
     elite.isBoss = true;
     elite.maxHp = Math.round(elite.maxHp * 1.9);
     elite.hp = elite.maxHp;
+    elite.maxStagger = 220;
+    elite.stagger = 220;
+    elite.staggeredTicks = 0;
     elite.pos = {
-      x: 4.5 + this.rng.range(-1.2, 1.5),
+      x: 13.8 + this.rng.range(-0.6, 1.0),
       z: this.rng.range(-2.6, 2.6),
     };
     this.enemies.push(elite);
@@ -5689,6 +6818,96 @@ export class CombatEngine {
     return true;
   }
 
+  public spawnWildEncounter(
+    forcedKind?: 'SILVER_RARE_ELITE' | 'GOLDEN_GOBLIN' | 'RUNIC_CHEST' | 'CARAVAN_RESCUE',
+    outEvents?: SimEvent[],
+  ): 'SILVER_RARE_ELITE' | 'GOLDEN_GOBLIN' | 'RUNIC_CHEST' | 'CARAVAN_RESCUE' {
+    const kinds: Array<'SILVER_RARE_ELITE' | 'GOLDEN_GOBLIN' | 'RUNIC_CHEST' | 'CARAVAN_RESCUE'> = [
+      'SILVER_RARE_ELITE',
+      'GOLDEN_GOBLIN',
+      'RUNIC_CHEST',
+      'CARAVAN_RESCUE',
+    ];
+    const kind = forcedKind ?? this.tacticalRng.pick(kinds);
+    const zone = getZone(this.zoneId);
+    const avgLevel = Math.max(
+      1,
+      Math.round(this.party.reduce((acc, p) => acc + p.level, 0) / Math.max(1, this.party.length)),
+    );
+
+    if (kind === 'SILVER_RARE_ELITE') {
+      const archId = this.rng.pick(zone.enemyPool);
+      const rare = this.spawnEnemyFromArchetype(archId, avgLevel + 1, this.enemies.length, this.enemies.length + 1, false);
+      rare.name = zone.ecology?.rareEliteEn ? `Silver ${zone.ecology.rareEliteEn}` : `Silverfang ${rare.name}`;
+      rare.isBoss = false;
+      rare.isRareElite = true;
+      rare.maxHp = Math.round(rare.maxHp * 1.95);
+      rare.hp = rare.maxHp;
+      rare.maxStagger = 180;
+      rare.stagger = 180;
+      rare.staggeredTicks = 0;
+      rare.pos = { x: 13.6 + this.rng.range(-0.5, 0.9), z: this.rng.range(-2.4, 2.4) };
+      this.enemies.push(rare);
+      outEvents?.push({
+        type: 'WILD_ENCOUNTER_ANNOUNCED',
+        tick: this.tickCount,
+        kind: 'SILVER_RARE_ELITE',
+        titleZh: `【银龙稀有精英】${zone.ecology?.rareEliteZh ?? '银鬃巡林者'} 现身荒野！首杀必掉精良职业装备！`,
+        titleEn: `[Silver-Dragon Rare] ${rare.name} spotted! Guaranteed Rare+ class gear!`,
+      });
+      this.pushLog('ALERT', `Silver-Dragon Rare Elite [${rare.name}] appeared in the wilds!`);
+      return kind;
+    }
+
+    if (kind === 'GOLDEN_GOBLIN') {
+      const archId = zone.enemyPool[0] ?? 'briar_goblin';
+      const goblin = this.spawnEnemyFromArchetype(archId, avgLevel, this.enemies.length, this.enemies.length + 1, false);
+      goblin.archetypeId = 'treasure_goblin';
+      goblin.name = 'Golden Treasure Goblin';
+      goblin.isBoss = false;
+      goblin.isRareElite = false;
+      goblin.isTreasureGoblin = true;
+      goblin.maxHp = Math.round(goblin.maxHp * 1.35);
+      goblin.hp = goblin.maxHp;
+      goblin.moveSpeed = Math.max(goblin.moveSpeed, 0.36);
+      goblin.pos = { x: 12.8, z: this.rng.range(-2.2, 2.2) };
+      this.enemies.push(goblin);
+      outEvents?.push({
+        type: 'WILD_ENCOUNTER_ANNOUNCED',
+        tick: this.tickCount,
+        kind: 'GOLDEN_GOBLIN',
+        titleZh: '【全服奇遇·黄金盗宝哥布林】背着满袋金币与史诗装备窜出林地，速速截杀！',
+        titleEn: '[Realm Event] Golden Treasure Goblin spotted carrying epic loot & gold!',
+      });
+      this.pushLog('ALERT', 'Golden Treasure Goblin spotted! Intercept it for massive gold & Epic loot!');
+      return kind;
+    }
+
+    if (kind === 'CARAVAN_RESCUE') {
+      this.spawnBattlefieldObject('CARAVAN_RESCUE');
+      outEvents?.push({
+        type: 'WILD_ENCOUNTER_ANNOUNCED',
+        tick: this.tickCount,
+        kind: 'CARAVAN_RESCUE',
+        titleZh: '【路遇奇遇·商队救援】被袭商队在路边求援！点击马车援助获阵营声望与金币！',
+        titleEn: '[Wild Event] Ambush on a Merchant Caravan! Click the wagon for Rep & Gold!',
+      });
+      this.pushLog('ALERT', 'Roadside Merchant Caravan needs rescue! Click the wagon to aid them.');
+      return kind;
+    }
+
+    this.spawnBattlefieldObject('ANCIENT_RUNIC_CHEST');
+    outEvents?.push({
+      type: 'WILD_ENCOUNTER_ANNOUNCED',
+      tick: this.tickCount,
+      kind: 'RUNIC_CHEST',
+      titleZh: '【路遇奇遇·上古符文宝箱】林间浮现微光符文宝箱，点击开启珍稀符文与蓝紫装！',
+      titleEn: '[Wild Event] Ancient Runic Chest uncovered! Click to claim Runes & Rare gear!',
+    });
+    this.pushLog('ALERT', 'An Ancient Runic Chest shimmered into view beside the road!');
+    return kind;
+  }
+
   public interactBattlefieldObject(objectId: string, outEvents?: SimEvent[]): boolean {
     const idx = this.tactical.objects.findIndex((o) => o.id === objectId);
     if (idx < 0) return false;
@@ -5701,14 +6920,21 @@ export class CombatEngine {
     );
     let rewardText = '';
 
-    if (obj.kind === 'TREASURE_CHEST') {
-      const goldBonus = Math.round((35 + avgLevel * 18) * (this.tactical.activeShrine?.kind === 'SHRINE_FORTUNE' ? 2 : 1));
-      const dustBonus = 6 + Math.floor(avgLevel * 1.5);
+    if (obj.kind === 'TREASURE_CHEST' || obj.kind === 'ANCIENT_RUNIC_CHEST') {
+      const isRunic = obj.kind === 'ANCIENT_RUNIC_CHEST';
+      const goldBonus = Math.round(
+        ((isRunic ? 52 : 35) + avgLevel * (isRunic ? 24 : 18)) *
+          (this.tactical.activeShrine?.kind === 'SHRINE_FORTUNE' ? 2 : 1),
+      );
+      const dustBonus = (isRunic ? 12 : 6) + Math.floor(avgLevel * (isRunic ? 2.2 : 1.5));
       this.gold += goldBonus;
       this.arcaneDust += dustBonus;
 
       // Guaranteed Rare/Epic item drop
-      const item = generateLootItem(this.rng, avgLevel + 1, { isBoss: true });
+      const item = generateLootItem(this.rng, avgLevel + (isRunic ? 2 : 1), { isBoss: true });
+      if (isRunic && (item.rarity === 'COMMON' || item.rarity === 'POOR' || item.rarity === 'UNCOMMON')) {
+        item.rarity = 'RARE';
+      }
       const autoSalvaged = this.inventory.length >= MAX_BAG_SLOTS;
       if (!autoSalvaged) {
         this.inventory.push(item);
@@ -5724,7 +6950,7 @@ export class CombatEngine {
       });
 
       // Bonus Rune drop
-      const rune = rollRuneDrop(this.rng, avgLevel + 4, true) ?? 'EL';
+      const rune = rollRuneDrop(this.rng, avgLevel + (isRunic ? 8 : 4), true) ?? 'EL';
       this.titanRelics.runeInventory[rune] = (this.titanRelics.runeInventory[rune] ?? 0) + 1;
       outEvents?.push({
         type: 'RUNE_DROPPED',
@@ -5735,7 +6961,22 @@ export class CombatEngine {
 
       this.tactical.overdrivePct = Math.min(100, this.tactical.overdrivePct + 18);
       rewardText = `+${goldBonus}g, +${dustBonus} Dust, [${rune} Rune] & [${item.name}]!`;
-      this.pushLog('LOOT', `Opened Gilded Chest: ${rewardText}`);
+      this.pushLog('LOOT', `Opened ${obj.name}: ${rewardText}`);
+    } else if (obj.kind === 'CARAVAN_RESCUE') {
+      const goldBonus = 85 + avgLevel * 20;
+      const repBonus = 120;
+      this.gold += goldBonus;
+      this.reputation.sunspire_vanguard = (this.reputation.sunspire_vanguard ?? 0) + repBonus;
+      // Rescued caravan supplies heal and refresh party
+      for (const hero of this.party) {
+        if (hero.hp > 0) {
+          hero.hp = hero.maxHp;
+          hero.resource = hero.maxResource;
+        }
+      }
+      this.tactical.overdrivePct = Math.min(100, this.tactical.overdrivePct + 22);
+      rewardText = `+${goldBonus}g, +${repBonus} Faction Rep & Caravan Full Restore!`;
+      this.pushLog('ALERT', `Caravan Rescued! ${rewardText}`);
     } else {
       this.tactical.activeShrine = {
         kind: obj.kind,
@@ -5769,6 +7010,8 @@ export class CombatEngine {
     if (this.tactical.objects.length >= 2) return;
     const kinds: BattlefieldObjectKind[] = [
       'TREASURE_CHEST',
+      'ANCIENT_RUNIC_CHEST',
+      'CARAVAN_RESCUE',
       'SHRINE_FRENZY',
       'SHRINE_AEGIS',
       'SHRINE_FORTUNE',
@@ -5776,6 +7019,8 @@ export class CombatEngine {
     const kind = forcedKind ?? this.tacticalRng.pick(kinds);
     const meta: Record<BattlefieldObjectKind, { name: string; zhName: string }> = {
       TREASURE_CHEST: { name: 'Gilded War Chest', zhName: '鎏金战利品宝箱' },
+      ANCIENT_RUNIC_CHEST: { name: 'Ancient Runic Chest', zhName: '上古符文宝箱' },
+      CARAVAN_RESCUE: { name: 'Ambush Caravan Wagon', zhName: '受袭商队补给车' },
       SHRINE_FRENZY: { name: 'Shrine of Frenzy', zhName: '狂怒战意圣坛' },
       SHRINE_AEGIS: { name: 'Shrine of Aegis', zhName: '圣盾庇护圣坛' },
       SHRINE_FORTUNE: { name: 'Shrine of Fortune', zhName: '丰饶寻宝圣坛' },
@@ -5869,9 +7114,20 @@ export class CombatEngine {
       }
     }
 
-    // Spawn starter Treasure Chest / Shrine early (tick 12) and periodically every 155 ticks
+    // Spawn starter Treasure Chest early (tick 12) and periodically every 155 ticks
     if (this.tickCount === 12 || (this.tickCount > 20 && this.tickCount % 155 === 0)) {
       this.spawnBattlefieldObject(this.tickCount === 12 ? 'TREASURE_CHEST' : undefined);
+    }
+
+    // Periodic Wild World Encounters in open field (Silver-Dragon Rare Elite, Golden Treasure Goblin, Caravan Rescue, Runic Chest)
+    if (
+      this.mode === 'FIELD' &&
+      this.tickCount > 80 &&
+      this.tickCount % 220 === 0 &&
+      !this.wavePacing.inRespite &&
+      aliveEnemies.length < 6
+    ) {
+      this.spawnWildEncounter(undefined, events);
     }
 
     // Periodically drop dodgeable Ground Hazards from Bosses (every 35t) & regular waves (every 45t)
@@ -5928,7 +7184,9 @@ export class CombatEngine {
             t.comboCount = Math.min(99, t.comboCount + 3);
             t.comboTimerTicks = 55;
             t.overdrivePct = Math.min(100, t.overdrivePct + 20);
-            this.pushLog('COMBAT', `PERFECT DODGE! ${mc.name} evaded ${haz.kind} (+20% Overdrive)!`);
+            triggerPerfectCounterWindow(this.playability, 24);
+            this.handleBountyProgress('PERFECT_COUNTER', 1, events);
+            this.pushLog('COMBAT', `PERFECT DODGE! ${mc.name} evaded ${haz.kind} -> Counter-Window 2.5x CRIT ready!`);
           }
         }
 
@@ -5982,6 +7240,8 @@ export class CombatEngine {
       dawnLogsArchived: JSON.parse(JSON.stringify(this.dawnLogsTracker.getState().archivedReports)),
       auctionHouse: JSON.parse(JSON.stringify(this.auctionHouse)),
       fellowRealm: JSON.parse(JSON.stringify(this.fellowRealm)),
+      wavePacing: JSON.parse(JSON.stringify(this.wavePacing)),
+      playability: JSON.parse(JSON.stringify(this.playability)),
       party: this.party.map((u) => JSON.parse(JSON.stringify(u))),
       inventory: this.inventory.map((i) => JSON.parse(JSON.stringify(i))),
     };
@@ -6026,7 +7286,11 @@ export class CombatEngine {
           });
         }
       } else if (act.kind === 'DAMAGE_ENEMY') {
-        const enemy = this.enemies.find((e) => e.id === act.targetId && e.hp > 0);
+        const rawEnemy = this.enemies.find((e) => e.id === act.targetId && e.hp > 0);
+        const enemy =
+          rawEnemy && hasBreakableCC(rawEnemy)
+            ? this.enemies.find((e) => e.hp > 0 && !hasBreakableCC(e)) ?? rawEnemy
+            : rawEnemy;
         if (enemy) {
           enemy.hp = Math.max(0, enemy.hp - act.amount);
           events.push({
@@ -6321,12 +7585,17 @@ export class CombatEngine {
     engine.dawnLogsTracker.restoreArchivedReports(data.dawnLogsArchived);
     engine.auctionHouse = normalizeAuctionHouseState(data.auctionHouse);
     engine.fellowRealm = normalizeFellowRealmState(data.fellowRealm, engine.getMainCharacter()?.level ?? 1);
+    engine.wavePacing = normalizeWavePacingState(data.wavePacing);
+    engine.playability = normalizePlayabilityState(data.playability);
 
     if (Array.isArray(data.inventory)) {
       engine.inventory = data.inventory.map((it) => JSON.parse(JSON.stringify(it)));
     }
 
-    if (engine.mode === 'DUNGEON') {
+    if (engine.wavePacing.inRespite) {
+      engine.enemies = [];
+      engine.hardcore.campRestActive = true;
+    } else if (engine.mode === 'DUNGEON') {
       engine.spawnDungeonEncounter(engine.dungeonEncounterIndex);
     } else {
       engine.spawnFieldWave();

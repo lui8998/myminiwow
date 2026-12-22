@@ -82,7 +82,7 @@ export const StablesAndPetsModal: React.FC = () => {
             </h2>
             <p className="text-xs text-[#b4ab97] mt-0.5 font-mono-nums">
               {lang === 'zh'
-                ? `主角 Lv.${mc.level} · 金币 ${snapshot.gold}g · 奥术之尘 ${snapshot.arcaneDust} · 快捷键 [Z] 上下马`
+                ? `主角 ${mc.level}级 · 金币 ${snapshot.gold}金 · 奥术之尘 ${snapshot.arcaneDust} · 快捷键 [Z] 上下马`
                 : `Hero Lv.${mc.level} · ${snapshot.gold}g · ${snapshot.arcaneDust} Dust · Hotkey [Z] Mount`}
             </p>
           </div>
@@ -296,6 +296,8 @@ export const StablesAndPetsModal: React.FC = () => {
                               ? lang === 'zh'
                                 ? '已收录马厩'
                                 : 'In Stables'
+                              : lang === 'zh'
+                              ? `${m.minLevel}级 · ${m.goldCost}金`
                               : `Lv.${m.minLevel} · ${m.goldCost}g`}
                           </span>
                           {unlocked ? (
@@ -326,7 +328,7 @@ export const StablesAndPetsModal: React.FC = () => {
                               onClick={() => unlockMount(m.id)}
                               className="px-3 py-1 rounded text-xs font-bold bg-[#c89b3c] hover:bg-[#e0b352] text-[#0c0e14] disabled:opacity-35 cursor-pointer whitespace-nowrap"
                             >
-                              {lang === 'zh' ? `驯服购买 (${m.goldCost}g)` : `Purchase (${m.goldCost}g)`}
+                              {lang === 'zh' ? `驯服购买 (${m.goldCost}金)` : `Purchase (${m.goldCost}g)`}
                             </button>
                           )}
                         </div>
@@ -351,7 +353,7 @@ export const StablesAndPetsModal: React.FC = () => {
                         : activePetDef.stageNamesEn[pet.stage - 1]}
                     </span>
                     <span className="font-mono-nums text-xs text-[#f0d078]">
-                      Lv.{pet.level} · {lang === 'zh' ? `第 ${pet.stage} 阶` : `Stage ${pet.stage}/3`} ({petSpecs.visualScale.toFixed(2)}x)
+                      {lang === 'zh' ? `${pet.level}级 · 第 ${pet.stage} 阶` : `Lv.${pet.level} · Stage ${pet.stage}/3`} ({petSpecs.visualScale.toFixed(2)}x)
                     </span>
                   </div>
                   <div className="text-xs text-[#cbd5e1] flex flex-wrap gap-x-4 gap-y-1 font-mono-nums">

@@ -17,7 +17,16 @@ import type {
 import type { ActiveSiegeInvasion } from '../sim/systems/siegeAndRaidEngine';
 import type { WarRigDerivedSpecs, WarRigState } from '../sim/systems/siegeVehicleEngine';
 import type { ClassId } from '../sim/types';
-import { makeSotaMaterial, type SotaSurfaceKind } from './sotaMaterials';
+import { makeSotaMaterial, safeDisposeMaterial, type RimLightProfile, type SotaSurfaceKind } from './sotaMaterials';
+import { createContactShadowTexture } from './textures';
+import {
+  GlbSkeletalAnimController,
+  instantiateNormalizedGlb,
+  loadRealGlb,
+  noteActiveGlb,
+  resolveMountGlbId,
+  resolvePetGlbId,
+} from './RealGlbLibrary';
 
 export const BLOOM_LAYER = 1;
 
@@ -40,6 +49,7 @@ function makeMetalMat(
   emissive = 0x000000,
   emissiveIntensity = 0,
   surface: SotaSurfaceKind = 'PLATE',
+  rimProfile: RimLightProfile = 'HERO',
 ): THREE.MeshStandardMaterial {
   return makeSotaMaterial(
     color,
@@ -48,6 +58,7 @@ function makeMetalMat(
     surface,
     emissive,
     Math.min(emissiveIntensity, 0.55),
+    rimProfile,
   );
 }
 
@@ -68,6 +79,7 @@ export class VerletCapeRig {
   private lastWorldX = 0;
   private lastWorldZ = 0;
   private initialized = false;
+  private frameCounter = 0;
 
   constructor(primaryHex: number, trimHex: number) {
     const width = 0.66;
@@ -119,12 +131,39 @@ export class VerletCapeRig {
     this.mesh.position.set(0, 1.18, -0.24);
   }
 
-  public update(dt: number, elapsedSec: number, worldX: number, worldZ: number, facingY: number): void {
+  public update(
+    dt: number,
+    elapsedSec: number,
+    worldX: number,
+    worldZ: number,
+    facingY: number,
+    lightweightMode = false,
+  ): void {
+    this.frameCounter++;
     const stepDt = Math.min(dt, 0.033);
     if (!this.initialized) {
       this.lastWorldX = worldX;
       this.lastWorldZ = worldZ;
       this.initialized = true;
+    }
+
+    if (lightweightMode) {
+      // Fast analytic cloth flutter for distant/fellow capes in Esports Smooth mode (zero constraint iterations!)
+      this.lastWorldX = worldX;
+      this.lastWorldZ = worldZ;
+      if (this.frameCounter % 2 !== 0) return;
+      const attr = this.geo.attributes.position as THREE.BufferAttribute;
+      for (let r = 0; r < this.rows; r++) {
+        const t = r / (this.rows - 1);
+        const zOff = -0.04 - t * 0.24 - Math.sin(elapsedSec * 4.2 + r * 0.7 + worldX) * 0.065 * t;
+        for (let c = 0; c < this.cols; c++) {
+          const idx = r * this.cols + c;
+          attr.setXYZ(idx, (c - (this.cols - 1) / 2) * this.restX, -r * this.restY, zOff);
+        }
+      }
+      attr.needsUpdate = true;
+      if (this.frameCounter % 6 === 0) this.geo.computeVertexNormals();
+      return;
     }
 
     const vxWorld = (worldX - this.lastWorldX) / Math.max(0.008, stepDt);
@@ -248,14 +287,16 @@ export class VerletCapeRig {
 export function attachHeroPauldronsAndVerletCape(
   bodyGroup: THREE.Group,
   classId: ClassId,
+  rimProfile: RimLightProfile = 'HERO',
 ): { cape: VerletCapeRig; pauldronsGroup: THREE.Group } {
   const palette = CLASS_CAPE_COLORS[classId] ?? CLASS_CAPE_COLORS.DAWNBRINGER;
   const pauldronsGroup = new THREE.Group();
   pauldronsGroup.name = 'WarcraftLayeredPauldrons';
 
-  const plateMat = makeMetalMat(palette.primary, 0.3, 0.78, 0x000000, 0, 'PLATE');
-  const trimMat = makeMetalMat(palette.trim, 0.26, 0.88, 0x000000, 0, 'PLATE');
-  const gemMat = makeMetalMat(palette.trim, 0.18, 0.35, palette.trim, 0.38, 'NONE');
+  const plateMat = makeMetalMat(palette.primary, 0.28, 0.8, 0x000000, 0, 'PLATE', rimProfile);
+  const trimMat = makeMetalMat(palette.trim, 0.24, 0.9, 0x000000, 0, 'PLATE', rimProfile);
+  const gemMat = makeMetalMat(palette.trim, 0.18, 0.35, palette.trim, 0.36, 'NONE', rimProfile);
+  const rivetGeo = new THREE.SphereGeometry(0.022, 6, 5);
 
   for (const side of [-1, 1]) {
     const shoulder = new THREE.Group();
@@ -270,7 +311,7 @@ export function attachHeroPauldronsAndVerletCape(
     dome.castShadow = true;
     shoulder.add(dome);
 
-    // Layer 2: Oversized flared outer crest plate
+    // Layer 2: Oversized flared outer crest plate + forged trim rivets
     const outerPlate = new THREE.Mesh(
       new THREE.CylinderGeometry(0.26, 0.31, 0.16, 8, 1, false, 0, Math.PI),
       trimMat,
@@ -280,7 +321,18 @@ export function attachHeroPauldronsAndVerletCape(
     outerPlate.castShadow = true;
     shoulder.add(outerPlate);
 
-    // Layer 3: Sculpted heroic horn / wing finial + glowing rune gem
+    for (const rz of [-0.14, 0, 0.14]) {
+      const rv = new THREE.Mesh(rivetGeo, trimMat);
+      rv.position.set(side * 0.27, 0.03, rz);
+      shoulder.add(rv);
+    }
+
+    // Layer 3: Sculpted lion/rune center medallion + horn/wing finial + rune gem
+    const medallion = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.02, 6, 12), trimMat);
+    medallion.rotation.y = Math.PI / 2;
+    medallion.position.set(side * 0.23, 0.1, 0);
+    shoulder.add(medallion);
+
     const finial = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 5), trimMat);
     finial.position.set(side * 0.12, 0.22, 0);
     finial.rotation.z = -side * 0.42;
@@ -288,7 +340,7 @@ export function attachHeroPauldronsAndVerletCape(
 
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), gemMat);
     gem.position.set(side * 0.18, 0.08, 0.12);
-    gem.layers.enable(BLOOM_LAYER);
+    if (rimProfile === 'HERO') gem.layers.enable(BLOOM_LAYER);
     shoulder.add(gem);
 
     pauldronsGroup.add(shoulder);
@@ -309,12 +361,17 @@ export function attachHeroPauldronsAndVerletCape(
 export class WarRig3DVisual {
   public readonly root = new THREE.Group();
   private readonly chassis = new THREE.Group();
+  private readonly fallbackChassisGroup = new THREE.Group();
+  private readonly glbChassisGroup = new THREE.Group();
   private readonly mainTurretPivot = new THREE.Group();
   private readonly dorsalTurretPivot = new THREE.Group();
   private readonly shieldDome: THREE.Mesh;
   private readonly shieldMat: THREE.MeshStandardMaterial;
-  private readonly wheels: THREE.Mesh[] = [];
+  private readonly wheels: THREE.Object3D[] = [];
+  private readonly cogs: THREE.Group[] = [];
   private readonly steamPuffs: Array<{ mesh: THREE.Mesh; phase: number }> = [];
+  private isDisposed = false;
+  private glbMounted = false;
 
   // 4-part upgrade visual attachment groups
   private readonly ramGroup = new THREE.Group();
@@ -327,51 +384,95 @@ export class WarRig3DVisual {
     this.root.name = 'DwarvenSteamWarRig';
     this.root.visible = false;
     this.root.add(this.chassis);
+    this.chassis.add(this.fallbackChassisGroup);
+    this.chassis.add(this.glbChassisGroup);
 
-    const ironMat = makeMetalMat(0x3a4352, 0.44, 0.8, 0x000000, 0, 'RIVETED');
-    const brassMat = makeMetalMat(0xc89a38, 0.28, 0.88, 0x000000, 0, 'PLATE');
-    const darkSteelMat = makeMetalMat(0x1e242e, 0.54, 0.74, 0x000000, 0, 'RIVETED');
-    const furnaceMat = makeMetalMat(0xf97316, 0.25, 0.2, 0xea580c, 0.65, 'NONE');
+    // Grounded contact shadow disc so the massive steam tank feels heavy and planted
+    if (typeof document !== 'undefined') {
+      const shadowTex = createContactShadowTexture();
+      const shadowDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(2.55, 24),
+        new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.78, depthWrite: false }),
+      );
+      shadowDisc.rotation.x = -Math.PI / 2;
+      shadowDisc.position.y = 0.02;
+      this.root.add(shadowDisc);
+    }
 
-    // 1. Primary Riveted Armored Hull + Sloped Front Glacis Plate
+    const ironMat = makeMetalMat(0x3a4352, 0.42, 0.82, 0x000000, 0, 'RIVETED');
+    const brassMat = makeMetalMat(0xd4a43f, 0.26, 0.9, 0x000000, 0, 'PLATE');
+    const darkSteelMat = makeMetalMat(0x1e242e, 0.52, 0.78, 0x000000, 0, 'IRON_HAMMERED');
+    const furnaceMat = makeMetalMat(0xf97316, 0.25, 0.2, 0xea580c, 0.55, 'NONE');
+
+    // 1. Fallback Riveted Armored Hull (hidden immediately once real Kenney Siege GLB components mount)
     const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.72, 1.95), ironMat);
     lowerHull.position.y = 0.78;
     lowerHull.castShadow = true;
     lowerHull.receiveShadow = true;
-    this.chassis.add(lowerHull);
+    this.fallbackChassisGroup.add(lowerHull);
 
     const glacis = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.58, 1.88), ironMat);
     glacis.position.set(1.36, 0.94, 0);
     glacis.rotation.z = -0.58;
     glacis.castShadow = true;
-    this.chassis.add(glacis);
+    this.fallbackChassisGroup.add(glacis);
 
     const upperDeck = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.58, 1.62), ironMat);
     upperDeck.position.set(-0.12, 1.38, 0);
     upperDeck.castShadow = true;
-    this.chassis.add(upperDeck);
+    this.fallbackChassisGroup.add(upperDeck);
 
-    // Brass trim rails + glowing front boiler grate
     const trimRail = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.12, 2.02), brassMat);
     trimRail.position.y = 1.12;
-    this.chassis.add(trimRail);
+    this.fallbackChassisGroup.add(trimRail);
+
+    const boltGeo = new THREE.SphereGeometry(0.045, 6, 5);
+    for (const sideZ of [-1.02, 1.02]) {
+      for (let bx = -1.1; bx <= 1.1; bx += 0.44) {
+        const bolt = new THREE.Mesh(boltGeo, brassMat);
+        bolt.position.set(bx, 1.12, sideZ);
+        this.fallbackChassisGroup.add(bolt);
+      }
+      const cog = new THREE.Group();
+      cog.position.set(-0.62, 1.24, sideZ * 0.96);
+      const cogHub = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 12), brassMat);
+      cogHub.rotation.x = Math.PI / 2;
+      cog.add(cogHub);
+      const cogAxle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 8), darkSteelMat);
+      cogAxle.rotation.x = Math.PI / 2;
+      cog.add(cogAxle);
+      for (let t = 0; t < 8; t++) {
+        const a = (t / 8) * Math.PI * 2;
+        const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.1), brassMat);
+        tooth.position.set(Math.cos(a) * 0.31, Math.sin(a) * 0.31, 0);
+        tooth.rotation.z = a;
+        cog.add(tooth);
+      }
+      this.fallbackChassisGroup.add(cog);
+      this.cogs.push(cog);
+    }
 
     const firebox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.42, 0.92), furnaceMat);
     firebox.position.set(1.28, 0.78, 0);
-    this.chassis.add(firebox);
+    this.fallbackChassisGroup.add(firebox);
 
-    // 2. Dual Armored Tread Assemblies & 6 Rotating Wheels
     for (const sideZ of [-1.06, 1.06]) {
       const treadGuard = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.34, 0.38), darkSteelMat);
       treadGuard.position.set(0, 0.62, sideZ);
-      this.chassis.add(treadGuard);
+      this.fallbackChassisGroup.add(treadGuard);
+
+      for (let sx = -1.16; sx <= 1.16; sx += 0.38) {
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.42), darkSteelMat);
+        shoe.position.set(sx, 0.06, sideZ);
+        this.fallbackChassisGroup.add(shoe);
+      }
 
       for (const wx of [-0.95, 0, 0.95]) {
         const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.34, 14), brassMat);
         wheel.rotation.x = Math.PI / 2;
         wheel.position.set(wx, 0.38, sideZ);
         wheel.castShadow = true;
-        this.chassis.add(wheel);
+        this.fallbackChassisGroup.add(wheel);
         this.wheels.push(wheel);
       }
     }
@@ -380,30 +481,96 @@ export class WarRig3DVisual {
     this.mainTurretPivot.position.set(0.1, 1.72, 0);
     const turretCupola = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.82, 0.52, 12), ironMat);
     turretCupola.castShadow = true;
-    this.mainTurretPivot.add(turretCupola);
-    const hatchRim = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.055, 8, 14), brassMat);
-    hatchRim.rotation.x = Math.PI / 2;
-    hatchRim.position.y = 0.27;
-    this.mainTurretPivot.add(hatchRim);
+    this.fallbackChassisGroup.add(turretCupola);
+    turretCupola.position.set(0.1, 1.72, 0);
     this.mainTurretPivot.add(this.cannonBarrelGroup);
     this.chassis.add(this.mainTurretPivot);
 
     // 4. Dorsal Twin Gatling Crossbow Turret (rotates 360°)
-    this.dorsalTurretPivot.position.set(-0.72, 1.98, 0.38);
-    const dorsalBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.24, 10), brassMat);
-    this.dorsalTurretPivot.add(dorsalBase);
-    for (const dz of [-0.1, 0.1]) {
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.72, 8), darkSteelMat);
-      barrel.rotation.z = -Math.PI / 2;
-      barrel.position.set(0.35, 0.08, dz);
-      this.dorsalTurretPivot.add(barrel);
-    }
+    this.dorsalTurretPivot.position.set(-0.78, 2.02, 0.0);
     this.chassis.add(this.dorsalTurretPivot);
 
     // 5. Modular Garage Upgrade Containers
-    this.chassis.add(this.ramGroup);
+    this.fallbackChassisGroup.add(this.ramGroup);
     this.chassis.add(this.shieldPylonsGroup);
     this.chassis.add(this.engineStacksGroup);
+
+    // Mount Real Kenney CC0 Siege War-Rig Assembly (Siege Ram + Heavy Cannon + Ballista + 4 Iron Wheels + War Banners)!
+    void Promise.all([
+      loadRealGlb('siege_ram'),
+      loadRealGlb('siege_cannon'),
+      loadRealGlb('siege_wheel'),
+      loadRealGlb('siege_flag'),
+      loadRealGlb('siege_ballista'),
+    ]).then(([ramGltf, cannonGltf, wheelGltf, flagGltf, ballistaGltf]) => {
+      if (this.isDisposed || !ramGltf) return;
+      this.fallbackChassisGroup.visible = false;
+      this.cannonBarrelGroup.visible = false;
+
+      const ramInst = instantiateNormalizedGlb(ramGltf, {
+        targetHeight: 2.05,
+        rimProfile: 'HERO',
+        rotationY: Math.PI / 2,
+      });
+      ramInst.wrapper.position.set(0, 0.16, 0);
+      this.glbChassisGroup.add(ramInst.wrapper);
+
+      if (cannonGltf) {
+        const cannonInst = instantiateNormalizedGlb(cannonGltf, {
+          targetHeight: 1.15,
+          rimProfile: 'HERO',
+          rotationY: Math.PI / 2,
+        });
+        cannonInst.wrapper.position.set(0.25, 0.05, 0);
+        this.mainTurretPivot.position.set(0.15, 2.02, 0);
+        this.mainTurretPivot.add(cannonInst.wrapper);
+      }
+
+      if (ballistaGltf) {
+        const balInst = instantiateNormalizedGlb(ballistaGltf, {
+          targetHeight: 0.92,
+          rimProfile: 'HERO',
+          rotationY: Math.PI / 2,
+        });
+        this.dorsalTurretPivot.position.set(-0.85, 2.05, 0);
+        this.dorsalTurretPivot.add(balInst.wrapper);
+      }
+
+      if (wheelGltf) {
+        const wheelPositions: Array<[number, number]> = [
+          [0.98, 1.05],
+          [0.98, -1.05],
+          [-0.95, 1.05],
+          [-0.95, -1.05],
+        ];
+        for (const [wx, wz] of wheelPositions) {
+          const wInst = instantiateNormalizedGlb(wheelGltf, {
+            targetHeight: 0.92,
+            rimProfile: 'HERO',
+          });
+          const pivot = new THREE.Group();
+          pivot.position.set(wx, 0.46, wz);
+          wInst.wrapper.position.y = -0.46;
+          pivot.add(wInst.wrapper);
+          this.glbChassisGroup.add(pivot);
+          this.wheels.push(pivot);
+        }
+      }
+
+      if (flagGltf) {
+        for (const fz of [-0.88, 0.88]) {
+          const flagInst = instantiateNormalizedGlb(flagGltf, {
+            targetHeight: 1.65,
+            rimProfile: 'HERO',
+          });
+          flagInst.wrapper.position.set(-1.35, 1.62, fz);
+          this.glbChassisGroup.add(flagInst.wrapper);
+        }
+      }
+
+      this.glbMounted = true;
+      noteActiveGlb('warrig', 1);
+    });
 
     // 6. Rising Boiler Steam Plumes
     const steamMat = new THREE.MeshBasicMaterial({
@@ -441,8 +608,7 @@ export class WarRig3DVisual {
         const c = g.children.pop()!;
         if (c instanceof THREE.Mesh) {
           c.geometry.dispose();
-          if (Array.isArray(c.material)) c.material.forEach((m) => m.dispose());
-          else c.material.dispose();
+          safeDisposeMaterial(c.material);
         }
       }
     };
@@ -503,14 +669,20 @@ export class WarRig3DVisual {
       this.shieldPylonsGroup.add(pylon);
     }
 
-    // Part 4: Boiler Smokestacks & Reactor Thrusters
-    const stackCount = tEng >= 3 ? 2 : 1;
+    // Part 4: Twin Flanged Boiler Smokestacks with Brass Exhaust Collars
+    const stackCount = 2;
     for (let i = 0; i < stackCount; i++) {
-      const sz = stackCount === 1 ? -0.45 : (i === 0 ? -0.52 : 0.52);
-      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.21, 0.95 + tEng * 0.12, 8), goldMat);
-      stack.position.set(-1.12, 1.82 + tEng * 0.06, sz);
+      const sz = i === 0 ? -0.52 : 0.52;
+      const stackH = 0.95 + tEng * 0.12;
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.21, stackH, 10), goldMat);
+      stack.position.set(-1.12, 1.78 + tEng * 0.06, sz);
       stack.castShadow = true;
       this.engineStacksGroup.add(stack);
+
+      const flange = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.045, 6, 12), steelMat);
+      flange.rotation.x = Math.PI / 2;
+      flange.position.set(-1.12, 1.78 + stackH * 0.48 + tEng * 0.06, sz);
+      this.engineStacksGroup.add(flange);
     }
   }
 
@@ -535,10 +707,18 @@ export class WarRig3DVisual {
     this.root.position.z = THREE.MathUtils.lerp(this.root.position.z, warRig.pos.z, damp);
     this.chassis.rotation.y = THREE.MathUtils.lerp(this.chassis.rotation.y, -warRig.facingRad, damp);
 
-    // Engine idle rumble + wheel spin
+    // Engine idle rumble + wheel & toothed brass cogwheel spin
     this.chassis.position.y = Math.sin(elapsedSec * 22) * 0.025;
+    const spinRate = 2.5 + Math.abs(warRig.speedUps) * 1.4;
     for (const w of this.wheels) {
-      w.rotation.y += dt * (2.5 + Math.abs(warRig.speedUps) * 1.4);
+      if (this.glbMounted) {
+        w.rotation.z -= dt * spinRate * 0.85;
+      } else {
+        w.rotation.y += dt * spinRate;
+      }
+    }
+    for (const cog of this.cogs) {
+      cog.rotation.z -= dt * spinRate * 0.9;
     }
 
     // Main turret aims toward active target
@@ -566,11 +746,15 @@ export class WarRig3DVisual {
   }
 
   public dispose(): void {
+    this.isDisposed = true;
+    if (this.glbMounted) {
+      this.glbMounted = false;
+      noteActiveGlb('warrig', 0);
+    }
     this.root.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
-        if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
-        else o.material.dispose();
+        safeDisposeMaterial(o.material);
       }
     });
   }
@@ -591,100 +775,284 @@ const MOUNT_PALETTE: Record<MountId, { coat: number; mane: number; accent: numbe
 
 export class Mount3DVisual {
   public readonly root = new THREE.Group();
+  private readonly fallbackGroup = new THREE.Group();
+  private readonly glbMountHolder = new THREE.Group();
   private readonly bodyMat: THREE.MeshStandardMaterial;
   private readonly bardingMat: THREE.MeshStandardMaterial;
   private readonly legs: THREE.Mesh[] = [];
   private readonly bardingMeshes: THREE.Mesh[] = [];
   private readonly wings: THREE.Mesh[] = [];
+  private readonly rimProfile: RimLightProfile;
+  private glbAnim: GlbSkeletalAnimController | null = null;
+  private glbLoadedMountId: string = '';
+  private glbCounted = false;
+  private isDisposed = false;
   private lastMountId: MountId = 'dawnshire_steed';
 
-  constructor() {
+  constructor(rimProfile: RimLightProfile = 'HERO') {
+    this.rimProfile = rimProfile;
     this.root.name = 'RoyalStablesMount';
     this.root.visible = false;
+    this.root.add(this.fallbackGroup);
+    this.root.add(this.glbMountHolder);
 
-    this.bodyMat = makeMetalMat(0x7c5028, 0.78, 0.06, 0x000000, 0, 'FUR');
-    this.bardingMat = makeMetalMat(0xc89a38, 0.28, 0.88, 0x000000, 0, 'PLATE');
-    const maneMat = makeMetalMat(0x281c12, 0.84, 0.05, 0x000000, 0, 'FUR');
-    const hoofMat = makeMetalMat(0x242428, 0.68, 0.22, 0x000000, 0, 'NONE');
-
-    // SOTA Organic Sculpted Warhorse: ribcage, rump, arched neck, tapered muzzle, ears, mane & tail
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.92, 8, 14), this.bodyMat);
-    torso.rotation.z = Math.PI / 2;
-    torso.position.set(0, 0.92, 0);
-    torso.castShadow = true;
-    this.root.add(torso);
-
-    const neck = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.44, 8, 12), this.bodyMat);
-    neck.position.set(0.58, 1.24, 0);
-    neck.rotation.z = -0.48;
-    neck.castShadow = true;
-    this.root.add(neck);
-
-    // Sculpted mane crest + flowing tail
-    const mane = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.42, 6, 8), maneMat);
-    mane.position.set(0.45, 1.34, 0);
-    mane.rotation.z = -0.48;
-    this.root.add(mane);
-
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.62, 8), maneMat);
-    tail.position.set(-0.78, 0.74, 0);
-    tail.rotation.z = 0.42;
-    this.root.add(tail);
-
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), this.bodyMat);
-    skull.position.set(0.78, 1.5, 0);
-    skull.scale.set(1.18, 0.95, 0.88);
-    this.root.add(skull);
-
-    const muzzle = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.22, 6, 10), this.bodyMat);
-    muzzle.rotation.z = Math.PI / 2 - 0.35;
-    muzzle.position.set(0.98, 1.41, 0);
-    this.root.add(muzzle);
-
-    for (const ez of [-0.09, 0.09]) {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 6), this.bodyMat);
-      ear.position.set(0.72, 1.68, ez);
-      this.root.add(ear);
+    // Grounded contact shadow disc so the steed feels firmly planted
+    if (typeof document !== 'undefined') {
+      const shadowTex = createContactShadowTexture();
+      const shadowDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(1.18, 20),
+        new THREE.MeshBasicMaterial({
+          map: shadowTex,
+          transparent: true,
+          opacity: rimProfile === 'FELLOW' ? 0.58 : 0.74,
+          depthWrite: false,
+        }),
+      );
+      shadowDisc.rotation.x = -Math.PI / 2;
+      shadowDisc.position.y = 0.02;
+      this.root.add(shadowDisc);
     }
 
-    // 4 Articulated Galloping Legs
-    for (const [lx, lz] of [[0.46, 0.2], [0.46, -0.2], [-0.46, 0.2], [-0.46, -0.2]]) {
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.64, 6, 8), hoofMat);
-      leg.position.set(lx, 0.42, lz);
-      leg.castShadow = true;
-      this.root.add(leg);
-      this.legs.push(leg);
+    this.bodyMat = makeMetalMat(0x7c5028, 0.74, 0.08, 0x000000, 0, 'FUR', rimProfile);
+    this.bardingMat = makeMetalMat(0xd4a43f, 0.24, 0.9, 0x000000, 0, 'PLATE', rimProfile);
+    const steelBardingMat = makeMetalMat(0x64748b, 0.3, 0.86, 0x000000, 0, 'PLATE', rimProfile);
+    const caparisonMat = makeMetalMat(0x1d4ed8, 0.78, 0.08, 0x0a1c4a, 0.08, 'CLOTH', rimProfile);
+    const leatherMat = makeMetalMat(0x3f2414, 0.82, 0.12, 0x000000, 0, 'WOOD', rimProfile);
+    const maneMat = makeMetalMat(0x281c12, 0.84, 0.05, 0x000000, 0, 'FUR', rimProfile);
+    const hoofMat = makeMetalMat(0x1e2026, 0.52, 0.42, 0x000000, 0, 'NONE', rimProfile);
+    const eyeGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    // 1. Fallback horse silhouette (replaced immediately once real Quaternius GLB mounts)
+    const barrel = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.56, 0.54), this.bodyMat);
+    barrel.position.set(-0.02, 0.94, 0);
+    barrel.castShadow = true;
+    this.fallbackGroup.add(barrel);
+
+    // Tapered broad chest prow + sloped muscular hindquarters
+    const chestBlock = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.52, 6), this.bodyMat);
+    chestBlock.rotation.z = Math.PI / 2 - 0.18;
+    chestBlock.position.set(0.42, 0.98, 0);
+    chestBlock.scale.set(1.0, 1.0, 0.92);
+    chestBlock.castShadow = true;
+    this.fallbackGroup.add(chestBlock);
+
+    const croupBlock = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.26, 0.5, 6), this.bodyMat);
+    croupBlock.rotation.z = Math.PI / 2 + 0.14;
+    croupBlock.position.set(-0.48, 0.96, 0);
+    croupBlock.scale.set(1.0, 1.0, 0.94);
+    croupBlock.castShadow = true;
+    this.fallbackGroup.add(croupBlock);
+
+    const caparisonTop = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.12, 0.62), caparisonMat);
+    caparisonTop.position.set(-0.04, 1.19, 0);
+    this.fallbackGroup.add(caparisonTop);
+
+    for (const side of [-1, 1]) {
+      const flankCloth = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.48, 0.055), caparisonMat);
+      flankCloth.position.set(-0.04, 0.94, side * 0.31);
+      flankCloth.rotation.x = side * -0.1;
+      flankCloth.castShadow = true;
+      this.fallbackGroup.add(flankCloth);
+
+      const goldHem = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.065, 0.065), this.bardingMat);
+      goldHem.position.set(-0.04, 0.71, side * 0.335);
+      this.fallbackGroup.add(goldHem);
+
+      const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), this.bardingMat);
+      crest.scale.set(1.0, 1.15, 0.35);
+      crest.position.set(-0.28, 0.94, side * 0.35);
+      this.fallbackGroup.add(crest);
     }
 
-    // Upgradeable Sculpted Barding Armor Plates
-    const saddlePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.56, 12, 1, false, -0.9, 1.8), this.bardingMat);
-    saddlePlate.rotation.z = Math.PI / 2;
-    saddlePlate.position.set(-0.02, 0.96, 0);
-    this.root.add(saddlePlate);
-    this.bardingMeshes.push(saddlePlate);
+    const frontApron = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.44, 0.48), caparisonMat);
+    frontApron.position.set(0.66, 0.88, 0);
+    frontApron.rotation.z = 0.24;
+    this.fallbackGroup.add(frontApron);
+    const frontTrim = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.065, 0.5), this.bardingMat);
+    frontTrim.position.set(0.71, 0.67, 0);
+    this.fallbackGroup.add(frontTrim);
 
-    const chestBarding = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10, 0, Math.PI), this.bardingMat);
-    chestBarding.rotation.y = Math.PI / 2;
-    chestBarding.position.set(0.42, 0.92, 0);
-    this.root.add(chestBarding);
+    const neckLower = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.46, 6), this.bodyMat);
+    neckLower.position.set(0.54, 1.24, 0);
+    neckLower.rotation.z = -0.46;
+    neckLower.castShadow = true;
+    this.fallbackGroup.add(neckLower);
+
+    const neckUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.34, 6), this.bodyMat);
+    neckUpper.position.set(0.69, 1.48, 0);
+    neckUpper.rotation.z = -0.28;
+    neckUpper.castShadow = true;
+    this.fallbackGroup.add(neckUpper);
+
+    for (let mi = 0; mi < 4; mi++) {
+      const t = mi / 3;
+      const tuft = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.09), maneMat);
+      tuft.position.set(0.42 + t * 0.24, 1.22 + t * 0.38, 0);
+      tuft.rotation.z = -0.45 + t * 0.2;
+      this.fallbackGroup.add(tuft);
+    }
+
+    const tailUpper = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.46, 5), maneMat);
+    tailUpper.position.set(-0.78, 0.86, 0);
+    tailUpper.rotation.z = 0.56;
+    this.fallbackGroup.add(tailUpper);
+    const tailLower = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.54, 5), maneMat);
+    tailLower.position.set(-0.92, 0.52, 0);
+    tailLower.rotation.z = 0.18;
+    this.fallbackGroup.add(tailLower);
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0.79, 1.62, 0);
+    headGroup.rotation.z = -0.34;
+    this.fallbackGroup.add(headGroup);
+
+    const cranium = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.22), this.bodyMat);
+    cranium.castShadow = true;
+    headGroup.add(cranium);
+
+    const snout = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.125, 0.34, 6), this.bodyMat);
+    snout.rotation.z = Math.PI / 2;
+    snout.position.set(0.24, -0.04, 0);
+    snout.scale.set(1.0, 1.0, 0.84);
+    headGroup.add(snout);
+
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.09, 0.15), this.bodyMat);
+    jaw.position.set(0.14, -0.1, 0);
+    headGroup.add(jaw);
+
+    for (const ez of [-0.085, 0.085]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.18, 4), this.bodyMat);
+      ear.position.set(-0.06, 0.18, ez);
+      ear.rotation.z = 0.2;
+      headGroup.add(ear);
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.036, 0.03), eyeGlowMat);
+      eye.position.set(0.08, 0.04, ez * 1.32);
+      headGroup.add(eye);
+    }
+
+    const saddleSeat = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.12, 0.62), leatherMat);
+    saddleSeat.position.set(-0.02, 1.27, 0);
+    this.fallbackGroup.add(saddleSeat);
+    const cantle = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.24, 0.58), leatherMat);
+    cantle.position.set(-0.27, 1.38, 0);
+    cantle.rotation.z = 0.24;
+    this.fallbackGroup.add(cantle);
+    const pommel = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.52), this.bardingMat);
+    pommel.position.set(0.24, 1.36, 0);
+    this.fallbackGroup.add(pommel);
+    for (const sz of [-0.36, 0.36]) {
+      const bag = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.14), leatherMat);
+      bag.position.set(-0.25, 1.06, sz);
+      this.fallbackGroup.add(bag);
+    }
+    for (const rz of [-0.14, 0.14]) {
+      const reinCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.98, 1.48, rz * 0.72),
+        new THREE.Vector3(0.62, 1.28, rz * 1.45),
+        new THREE.Vector3(0.22, 1.38, rz * 1.12),
+      ]);
+      const rein = new THREE.Mesh(new THREE.TubeGeometry(reinCurve, 8, 0.016, 5, false), leatherMat);
+      this.fallbackGroup.add(rein);
+    }
+
+    for (const [lx, lz, isFront] of [
+      [0.44, 0.2, true],
+      [0.44, -0.2, true],
+      [-0.48, 0.21, false],
+      [-0.48, -0.21, false],
+    ] as Array<[number, number, boolean]>) {
+      const legRoot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.42, 0.14), this.bodyMat);
+      legRoot.position.set(lx, 0.62, lz);
+      legRoot.castShadow = true;
+
+      const knee = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.12), steelBardingMat);
+      knee.position.set(isFront ? 0.02 : -0.02, -0.2, 0);
+      legRoot.add(knee);
+
+      const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.36, 6), this.bodyMat);
+      cannon.position.set(isFront ? 0.01 : -0.04, -0.39, 0);
+      cannon.castShadow = true;
+      legRoot.add(cannon);
+
+      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.088, 0.12, 6), hoofMat);
+      hoof.position.set(isFront ? 0.03 : -0.02, -0.56, 0);
+      legRoot.add(hoof);
+
+      this.fallbackGroup.add(legRoot);
+      this.legs.push(legRoot);
+    }
+
+    const chestBarding = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.48, 6), steelBardingMat);
+    chestBarding.rotation.z = Math.PI / 2 - 0.14;
+    chestBarding.position.set(0.5, 1.0, 0);
+    chestBarding.scale.set(0.95, 1.0, 1.02);
+    this.fallbackGroup.add(chestBarding);
     this.bardingMeshes.push(chestBarding);
 
-    const chamfron = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 6), this.bardingMat);
-    chamfron.rotation.z = -Math.PI / 2 - 0.3;
-    chamfron.position.set(1.06, 1.44, 0);
-    this.root.add(chamfron);
+    const chestMedallion = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), this.bardingMat);
+    chestMedallion.position.set(0.73, 0.98, 0);
+    chestMedallion.scale.set(0.45, 1.1, 1.0);
+    this.fallbackGroup.add(chestMedallion);
+    this.bardingMeshes.push(chestMedallion);
+
+    const chamfron = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.18), this.bardingMat);
+    chamfron.position.set(0.14, 0.11, 0);
+    chamfron.rotation.z = -0.14;
+    headGroup.add(chamfron);
     this.bardingMeshes.push(chamfron);
 
-    // Optional Royal Gryphon / Obsidian Drake Wings
+    const browSpike = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 5), this.bardingMat);
+    browSpike.position.set(0.08, 0.2, 0);
+    browSpike.rotation.z = -0.45;
+    headGroup.add(browSpike);
+    this.bardingMeshes.push(browSpike);
+
     for (const side of [-1, 1]) {
-      const wing = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.05, 5), this.bardingMat);
+      const wing = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.15, 5), this.bardingMat);
       wing.rotation.x = side * (Math.PI / 2);
       wing.scale.set(1.0, 1.0, 0.22);
-      wing.position.set(0.05, 1.24, side * 0.58);
+      wing.position.set(0.04, 1.28, side * 0.62);
       wing.visible = false;
-      this.root.add(wing);
+      this.fallbackGroup.add(wing);
       this.wings.push(wing);
     }
+
+    // Load default real Quaternius animated Warhorse GLB right away!
+    this.loadRealMountGlb('dawnshire_steed');
+  }
+
+  private loadRealMountGlb(mountId: MountId): void {
+    if (this.glbLoadedMountId === mountId) return;
+    this.glbLoadedMountId = mountId;
+    const spec = resolveMountGlbId(mountId);
+    void loadRealGlb(spec.glbId).then((gltf) => {
+      if (this.isDisposed || !gltf || this.glbLoadedMountId !== mountId) return;
+      while (this.glbMountHolder.children.length > 0) {
+        this.glbMountHolder.remove(this.glbMountHolder.children[0]);
+      }
+      const inst = instantiateNormalizedGlb(gltf, {
+        targetHeight: spec.targetHeight,
+        rimProfile: this.rimProfile,
+        isSkinned: true,
+        rotationY: Math.PI / 2,
+        tintHex: spec.tintHex,
+        tintStrength: spec.tintStrength,
+      });
+      inst.wrapper.position.x = 0.08;
+      this.fallbackGroup.visible = false;
+      this.glbMountHolder.add(inst.wrapper);
+      if (inst.animations.length > 0) {
+        const ctrl = new GlbSkeletalAnimController(inst.modelRoot, inst.animations);
+        ctrl.playState('RUN');
+        this.glbAnim = ctrl;
+      } else {
+        this.glbAnim = null;
+      }
+      if (!this.glbCounted) {
+        this.glbCounted = true;
+        noteActiveGlb('mount', 1);
+      }
+    });
   }
 
   public sync(
@@ -703,6 +1071,7 @@ export class Mount3DVisual {
       this.bodyMat.color.setHex(pal.coat);
       this.bardingMat.color.setHex(pal.accent);
       for (const w of this.wings) w.visible = Boolean(pal.winged);
+      this.loadRealMountGlb(stables.activeMountId);
     }
 
     const totalBarding =
@@ -711,32 +1080,44 @@ export class Mount3DVisual {
       this.bardingMeshes[i].visible = totalBarding >= i + 1;
     }
 
+    const prevX = this.root.position.x;
+    const prevZ = this.root.position.z;
     const damp = 1 - Math.exp(-14 * dt);
     this.root.position.x = THREE.MathUtils.lerp(this.root.position.x, mcPos.x, damp);
     this.root.position.z = THREE.MathUtils.lerp(this.root.position.z, mcPos.z, damp);
     this.root.rotation.y = THREE.MathUtils.lerp(this.root.rotation.y, mcFacing - Math.PI / 2, damp);
 
-    // Galloping cycle
-    const speed = stables.chargeActiveTicks > 0 ? 18 : 11;
-    this.root.position.y = Math.abs(Math.sin(elapsedSec * speed)) * 0.14;
-    for (let i = 0; i < this.legs.length; i++) {
-      const phase = i < 2 ? 0 : Math.PI;
-      this.legs[i].rotation.z = Math.sin(elapsedSec * speed + phase + (i % 2) * 0.5) * 0.55;
-    }
-    for (let i = 0; i < this.wings.length; i++) {
-      if (this.wings[i].visible) {
-        const s = i === 0 ? -1 : 1;
-        this.wings[i].rotation.x = s * (0.25 + Math.sin(elapsedSec * 7.5) * 0.45);
+    const moveStep = Math.hypot(this.root.position.x - prevX, this.root.position.z - prevZ) / Math.max(dt, 0.008);
+    if (this.glbAnim) {
+      this.root.position.y = 0;
+      this.glbAnim.playState(moveStep > 0.35 || stables.chargeActiveTicks > 0 ? 'RUN' : 'IDLE');
+      this.glbAnim.update(dt * (stables.chargeActiveTicks > 0 ? 1.45 : 1.0));
+    } else {
+      const speed = stables.chargeActiveTicks > 0 ? 18 : 11;
+      this.root.position.y = Math.abs(Math.sin(elapsedSec * speed)) * 0.14;
+      for (let i = 0; i < this.legs.length; i++) {
+        const phase = i < 2 ? 0 : Math.PI;
+        this.legs[i].rotation.z = Math.sin(elapsedSec * speed + phase + (i % 2) * 0.5) * 0.55;
+      }
+      for (let i = 0; i < this.wings.length; i++) {
+        if (this.wings[i].visible) {
+          const s = i === 0 ? -1 : 1;
+          this.wings[i].rotation.x = s * (0.25 + Math.sin(elapsedSec * 7.5) * 0.45);
+        }
       }
     }
   }
 
   public dispose(): void {
+    this.isDisposed = true;
+    if (this.glbCounted) {
+      this.glbCounted = false;
+      noteActiveGlb('mount', -1);
+    }
     this.root.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
-        if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
-        else o.material.dispose();
+        safeDisposeMaterial(o.material);
       }
     });
   }
@@ -758,6 +1139,8 @@ const PET_COLORS: Record<PetSpeciesId, { body: number; accent: number }> = {
 export class GuardianPet3DVisual {
   public readonly root = new THREE.Group();
   private readonly petBody = new THREE.Group();
+  private readonly fallbackPetGroup = new THREE.Group();
+  private readonly glbPetHolder = new THREE.Group();
   private readonly bodyMat: THREE.MeshStandardMaterial;
   private readonly accentMat: THREE.MeshStandardMaterial;
   private readonly stage3Crown: THREE.Mesh;
@@ -771,52 +1154,103 @@ export class GuardianPet3DVisual {
     metalness: 0.6,
   });
   private readonly sceneRef: THREE.Scene;
+  private glbAnim: GlbSkeletalAnimController | null = null;
+  private glbLoadedSpecies = '';
+  private glbCounted = false;
+  private isDisposed = false;
   private lastSpecies: PetSpeciesId = 'timber_wolf_pup';
 
   constructor(scene: THREE.Scene) {
     this.sceneRef = scene;
     this.root.name = 'GuardianCombatPet';
     this.root.add(this.petBody);
+    this.petBody.add(this.fallbackPetGroup);
+    this.petBody.add(this.glbPetHolder);
+
+    if (typeof document !== 'undefined') {
+      const shadowTex = createContactShadowTexture();
+      const shadowDisc = new THREE.Mesh(
+        new THREE.CircleGeometry(0.74, 18),
+        new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.65, depthWrite: false }),
+      );
+      shadowDisc.rotation.x = -Math.PI / 2;
+      shadowDisc.position.y = 0.02;
+      this.root.add(shadowDisc);
+    }
 
     this.bodyMat = makeMetalMat(0x78716c, 0.62, 0.15);
     this.accentMat = makeMetalMat(0x38bdf8, 0.22, 0.65, 0x38bdf8, 0.85);
 
-    // Composite creature silhouette (body + head + ears/crest + tail + 4 paws)
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.48, 5, 8), this.bodyMat);
     torso.rotation.z = Math.PI / 2;
     torso.position.y = 0.42;
     torso.castShadow = true;
-    this.petBody.add(torso);
+    this.fallbackPetGroup.add(torso);
 
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), this.bodyMat);
     head.position.set(0.38, 0.62, 0);
     head.castShadow = true;
-    this.petBody.add(head);
+    this.fallbackPetGroup.add(head);
 
     for (const ez of [-0.11, 0.11]) {
       const ear = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.22, 5), this.accentMat);
       ear.position.set(0.34, 0.84, ez);
-      this.petBody.add(ear);
+      this.fallbackPetGroup.add(ear);
     }
 
     const maneRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.055, 6, 12), this.accentMat);
     maneRing.rotation.y = Math.PI / 2;
     maneRing.position.set(0.22, 0.56, 0);
     maneRing.layers.enable(BLOOM_LAYER);
-    this.petBody.add(maneRing);
+    this.fallbackPetGroup.add(maneRing);
 
     const tail = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.42, 6), this.accentMat);
     tail.rotation.z = 1.0;
     tail.position.set(-0.46, 0.56, 0);
-    this.petBody.add(tail);
+    this.fallbackPetGroup.add(tail);
 
     // Stage 3 Alpha Sovereign Floating Crown Halo
     this.stage3Crown = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.045, 6, 16), this.accentMat);
     this.stage3Crown.rotation.x = Math.PI / 2;
-    this.stage3Crown.position.set(0.36, 1.04, 0);
+    this.stage3Crown.position.set(0.2, 1.18, 0);
     this.stage3Crown.layers.enable(BLOOM_LAYER);
     this.stage3Crown.visible = false;
     this.petBody.add(this.stage3Crown);
+
+    this.loadRealPetGlb('timber_wolf_pup');
+  }
+
+  private loadRealPetGlb(speciesId: PetSpeciesId): void {
+    if (this.glbLoadedSpecies === speciesId) return;
+    this.glbLoadedSpecies = speciesId;
+    const spec = resolvePetGlbId(speciesId);
+    void loadRealGlb(spec.glbId).then((gltf) => {
+      if (this.isDisposed || !gltf || this.glbLoadedSpecies !== speciesId) return;
+      while (this.glbPetHolder.children.length > 0) {
+        this.glbPetHolder.remove(this.glbPetHolder.children[0]);
+      }
+      const inst = instantiateNormalizedGlb(gltf, {
+        targetHeight: spec.baseHeight,
+        rimProfile: 'HERO',
+        isSkinned: true,
+        rotationY: Math.PI / 2,
+        tintHex: spec.tintHex,
+        tintStrength: spec.tintStrength,
+      });
+      this.fallbackPetGroup.visible = false;
+      this.glbPetHolder.add(inst.wrapper);
+      if (inst.animations.length > 0) {
+        const ctrl = new GlbSkeletalAnimController(inst.modelRoot, inst.animations);
+        ctrl.playState('RUN');
+        this.glbAnim = ctrl;
+      } else {
+        this.glbAnim = null;
+      }
+      if (!this.glbCounted) {
+        this.glbCounted = true;
+        noteActiveGlb('pet', 1);
+      }
+    });
   }
 
   public sync(pet: MountsAndPetsState['pet'], dt: number, elapsedSec: number): void {
@@ -826,9 +1260,10 @@ export class GuardianPet3DVisual {
       this.bodyMat.color.setHex(pal.body);
       this.accentMat.color.setHex(pal.accent);
       this.accentMat.emissive.setHex(pal.accent);
+      this.loadRealPetGlb(pet.activePetId);
     }
 
-    const stageScale: Record<PetEvolutionStage, number> = { 1: 0.68, 2: 1.0, 3: 1.38 };
+    const stageScale: Record<PetEvolutionStage, number> = { 1: 0.78, 2: 1.05, 3: 1.38 };
     const targetScale = stageScale[pet.stage] ?? 1.0;
     const damp = 1 - Math.exp(-10 * dt);
     this.petBody.scale.setScalar(THREE.MathUtils.lerp(this.petBody.scale.x, targetScale, damp));
@@ -839,12 +1274,19 @@ export class GuardianPet3DVisual {
 
     const dx = pet.pos.x - this.root.position.x;
     const dz = pet.pos.z - this.root.position.z;
+    const dist = Math.hypot(dx, dz);
     this.root.position.x = THREE.MathUtils.lerp(this.root.position.x, pet.pos.x, damp);
     this.root.position.z = THREE.MathUtils.lerp(this.root.position.z, pet.pos.z, damp);
-    if (Math.hypot(dx, dz) > 0.02) {
+    if (dist > 0.02) {
       this.root.rotation.y = Math.atan2(-dz, dx);
     }
-    this.petBody.position.y = Math.abs(Math.sin(elapsedSec * 9.5)) * 0.12;
+    if (this.glbAnim) {
+      this.petBody.position.y = 0;
+      this.glbAnim.playState(dist > 0.08 ? 'RUN' : 'IDLE');
+      this.glbAnim.update(dt);
+    } else {
+      this.petBody.position.y = Math.abs(Math.sin(elapsedSec * 9.5)) * 0.12;
+    }
 
     // Sync glowing ground Loot Orbs waiting to be fetched!
     const activeOrbIds = new Set<string>();
@@ -869,11 +1311,15 @@ export class GuardianPet3DVisual {
   }
 
   public dispose(): void {
+    this.isDisposed = true;
+    if (this.glbCounted) {
+      this.glbCounted = false;
+      noteActiveGlb('pet', -1);
+    }
     this.root.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
-        if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
-        else o.material.dispose();
+        safeDisposeMaterial(o.material);
       }
     });
     for (const m of this.orbMeshes.values()) this.sceneRef.remove(m);
@@ -884,51 +1330,104 @@ export class GuardianPet3DVisual {
 }
 
 // =========================================================================
-// 5. 3D DESTRUCTIBLE FORTIFIED SIEGE GATE (GATE 4 SYNERGY)
+// 5. 3D DESTRUCTIBLE FORTIFIED SIEGE GATE (KAYKIT DUNGEON REMASTERED GLB)
 // =========================================================================
 
 export class SiegeGate3DVisual {
   public readonly root = new THREE.Group();
+  private readonly fallbackGroup = new THREE.Group();
   private readonly leftDoor: THREE.Mesh;
   private readonly rightDoor: THREE.Mesh;
   private readonly crackGlowMat: THREE.MeshStandardMaterial;
+  private glbGateObj: THREE.Object3D | null = null;
+  private isDisposed = false;
 
   constructor() {
     this.root.name = 'FortifiedSiegeGate';
     this.root.visible = false;
+    this.root.add(this.fallbackGroup);
 
     const stoneMat = makeMetalMat(0x475569, 0.85, 0.1);
     const ironWoodMat = makeMetalMat(0x5c3a21, 0.72, 0.25);
     this.crackGlowMat = makeMetalMat(0xff5500, 0.3, 0.2, 0xff4500, 0);
 
-    // Twin fortress gate towers
     for (const z of [-2.4, 2.4]) {
       const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 4.4, 8), stoneMat);
       tower.position.set(0, 2.2, z);
       tower.castShadow = true;
-      this.root.add(tower);
+      this.fallbackGroup.add(tower);
     }
-
-    // Lintel arch
     const lintel = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.85, 5.2), stoneMat);
     lintel.position.set(0, 4.1, 0);
-    this.root.add(lintel);
+    this.fallbackGroup.add(lintel);
 
-    // Heavy iron-bound gate doors
     this.leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.6, 1.85), ironWoodMat);
     this.leftDoor.position.set(0, 1.8, -0.95);
     this.leftDoor.castShadow = true;
-    this.root.add(this.leftDoor);
+    this.fallbackGroup.add(this.leftDoor);
 
     this.rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.6, 1.85), ironWoodMat);
     this.rightDoor.position.set(0, 1.8, 0.95);
     this.rightDoor.castShadow = true;
-    this.root.add(this.rightDoor);
+    this.fallbackGroup.add(this.rightDoor);
 
     const seam = new THREE.Mesh(new THREE.BoxGeometry(0.48, 3.2, 0.16), this.crackGlowMat);
     seam.position.set(-0.08, 1.8, 0);
     seam.layers.enable(BLOOM_LAYER);
     this.root.add(seam);
+
+    // Mount authentic KayKit Dungeon Remastered gated stone wall + flanking walls + lit torches + banners!
+    void Promise.all([
+      loadRealGlb('prop_wall_gated'),
+      loadRealGlb('prop_wall_stone'),
+      loadRealGlb('prop_torch_lit'),
+      loadRealGlb('prop_banner_red'),
+    ]).then(([gateGltf, wallGltf, torchGltf, bannerGltf]) => {
+      if (this.isDisposed || !gateGltf) return;
+      this.fallbackGroup.visible = false;
+
+      const gateInst = instantiateNormalizedGlb(gateGltf, {
+        targetHeight: 4.8,
+        rimProfile: 'PROP',
+        rotationY: Math.PI / 2,
+      });
+      this.glbGateObj = gateInst.wrapper;
+      this.root.add(gateInst.wrapper);
+
+      if (wallGltf) {
+        for (const wz of [-4.2, 4.2]) {
+          const wInst = instantiateNormalizedGlb(wallGltf, {
+            targetHeight: 4.4,
+            rimProfile: 'PROP',
+            rotationY: Math.PI / 2,
+          });
+          wInst.wrapper.position.set(0, 0, wz);
+          this.root.add(wInst.wrapper);
+        }
+      }
+      if (torchGltf) {
+        for (const tz of [-2.2, 2.2]) {
+          const tInst = instantiateNormalizedGlb(torchGltf, {
+            targetHeight: 1.5,
+            rimProfile: 'PROP',
+          });
+          tInst.wrapper.position.set(-0.7, 2.1, tz);
+          this.root.add(tInst.wrapper);
+        }
+      }
+      if (bannerGltf) {
+        for (const bz of [-3.4, 3.4]) {
+          const bInst = instantiateNormalizedGlb(bannerGltf, {
+            targetHeight: 2.3,
+            rimProfile: 'PROP',
+            rotationY: -Math.PI / 2,
+          });
+          bInst.wrapper.position.set(-0.68, 1.65, bz);
+          this.root.add(bInst.wrapper);
+        }
+      }
+      noteActiveGlb('prop', 1);
+    });
   }
 
   public sync(siege: ActiveSiegeInvasion | null, dt: number): void {
@@ -943,10 +1442,12 @@ export class SiegeGate3DVisual {
       this.rightDoor.rotation.y = THREE.MathUtils.lerp(this.rightDoor.rotation.y, -1.35, damp);
       this.leftDoor.position.y = THREE.MathUtils.lerp(this.leftDoor.position.y, 0.55, damp);
       this.rightDoor.position.y = THREE.MathUtils.lerp(this.rightDoor.position.y, 0.55, damp);
+      if (this.glbGateObj) this.glbGateObj.position.y = THREE.MathUtils.lerp(this.glbGateObj.position.y, -2.2, damp);
       this.crackGlowMat.emissiveIntensity = 1.6;
     } else if (siege.gateStage === 'BREACHED') {
       this.leftDoor.rotation.y = THREE.MathUtils.lerp(this.leftDoor.rotation.y, 0.42, damp);
       this.rightDoor.rotation.y = THREE.MathUtils.lerp(this.rightDoor.rotation.y, -0.42, damp);
+      if (this.glbGateObj) this.glbGateObj.position.y = THREE.MathUtils.lerp(this.glbGateObj.position.y, -0.6, damp);
       this.crackGlowMat.emissiveIntensity = 1.1;
     } else if (siege.gateStage === 'CRACKED') {
       this.leftDoor.rotation.y = THREE.MathUtils.lerp(this.leftDoor.rotation.y, 0.12, damp);
@@ -957,16 +1458,17 @@ export class SiegeGate3DVisual {
       this.rightDoor.rotation.y = 0;
       this.leftDoor.position.y = 1.8;
       this.rightDoor.position.y = 1.8;
+      if (this.glbGateObj) this.glbGateObj.position.y = 0;
       this.crackGlowMat.emissiveIntensity = 0.05;
     }
   }
 
   public dispose(): void {
+    this.isDisposed = true;
     this.root.traverse((o) => {
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
-        if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose());
-        else o.material.dispose();
+        safeDisposeMaterial(o.material);
       }
     });
   }

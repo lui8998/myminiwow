@@ -93,7 +93,7 @@ export const WarRigGarageModal: React.FC = () => {
             </h2>
             <p className="text-xs text-[#b4ab97] mt-0.5 font-mono-nums">
               {lang === 'zh'
-                ? `Mk.${avgTier} 攻城战车 · 蓝铁燃料电池 ${warRig.blueIronFuelCells} · 金币 ${snapshot.gold}g · 奥术之尘 ${snapshot.arcaneDust}`
+                ? `${avgTier}阶 攻城战车 · 蓝铁燃料电池 ${warRig.blueIronFuelCells} · 金币 ${snapshot.gold}金 · 奥术之尘 ${snapshot.arcaneDust}`
                 : `Mk.${avgTier} Siege Juggernaut · Fuel Cells ${warRig.blueIronFuelCells} · ${snapshot.gold}g · ${snapshot.arcaneDust} Dust`}
             </p>
           </div>
@@ -152,7 +152,7 @@ export const WarRigGarageModal: React.FC = () => {
                       ? '满耐久'
                       : 'Full Hull'
                     : lang === 'zh'
-                    ? `焊接修复 (${hullRepairCost}g)`
+                    ? `焊接修复 (${hullRepairCost}金)`
                     : `Weld Hull (${hullRepairCost}g)`}
                 </span>
               </button>
@@ -166,7 +166,7 @@ export const WarRigGarageModal: React.FC = () => {
                 {Math.round(warRig.shieldHp)} / {Math.round(warRig.maxShieldHp)}
               </div>
               <div className="text-[11px] text-[#94a3b8] font-mono-nums mt-1">
-                +{(warRigSpecs.shieldRegenPerTick * 10).toFixed(0)} / s
+                +{(warRigSpecs.shieldRegenPerTick * 10).toFixed(0)} {lang === 'zh' ? '/ 秒' : '/ s'}
               </div>
             </div>
 

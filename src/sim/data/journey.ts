@@ -627,7 +627,7 @@ export const CAMPAIGN_QUESTS: QuestDef[] = [
     loreEn: 'Hone your party to Level 30+ and stock up on Sanctuary Flasks before facing Emberlord Ragnok.',
     loreZh: '在踏入熔火圣殿直面炎魔领主之前，将你的小队磨砺至 30 级以上并备齐合剂。',
     objectiveEn: 'Reach Party Level 30',
-    objectiveZh: '小队等级达到 Lv 30',
+    objectiveZh: '小队等级达到 30级',
     kind: 'REACH_LEVEL',
     requiredCount: 30,
     rewardXp: 28000,

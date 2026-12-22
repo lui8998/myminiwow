@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Languages, Shield, Sparkles } from 'lucide-react';
-import { getClassIconUrl } from '../art/WarcraftIconGenerator';
+import { getClassIconUrl, useGameIconsVersion } from '../art/WarcraftIconGenerator';
 import { localizeClass, localizeRole, t } from '../i18n/locale';
 import { CLASSES } from '../sim/data/classes';
 import type { ClassId } from '../sim/types';
@@ -16,6 +16,7 @@ const ALL_CLASSES: ClassId[] = [
 ];
 
 export const TitleScreen: React.FC = () => {
+  useGameIconsVersion();
   const screen = useGameStore((s) => s.screen);
   const startGame = useGameStore((s) => s.startGame);
   const createMainCharacter = useGameStore((s) => s.createMainCharacter);

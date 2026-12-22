@@ -85,6 +85,7 @@ export function runOfflineCatchup(engine: CombatEngine, rawElapsedMs: number): O
 
   // Case 2: Long absence (> 30m, <= 24h) — 3,000-tick benchmark + analytical extrapolation
   const benchmarkClone = CombatEngine.deserialize(engine.serialize());
+  benchmarkClone.headlessBenchmark = true;
   const benchGoldBefore = benchmarkClone.gold;
   const benchDustBefore = benchmarkClone.arcaneDust;
   const benchKillsBefore = benchmarkClone.totalKills;

@@ -25,7 +25,7 @@ export const FellowRealmChatWidget: React.FC = () => {
   const sendRealmChat = useGameStore((s) => s.sendRealmChat);
   const callFellowAssist = useGameStore((s) => s.callFellowAssist);
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [draft, setDraft] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -53,47 +53,58 @@ export const FellowRealmChatWidget: React.FC = () => {
   return (
     <div
       data-testid="fellow-realm-chat-widget"
-      className="w-[308px] pointer-events-auto rounded bg-[#0c0f17]/95 border border-[#c89b3c]/55 shadow-xl overflow-hidden flex flex-col"
+      className={`${
+        collapsed ? 'w-auto' : 'w-[290px]'
+      } mmo-panel-subtle pointer-events-auto rounded overflow-hidden flex flex-col`}
     >
-      {/* Header Bar */}
-      <div className="flex items-center justify-between gap-1.5 px-2 py-1 bg-[#141926] border-b border-[#c89b3c]/30">
-        <div className="flex items-center gap-1.5 min-w-0">
+      {/* Compact Iconic Header Bar */}
+      <div className="flex items-center justify-between gap-1.5 px-2 py-1 bg-[#141926]/90 border-b border-[#c89b3c]/25">
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            setCollapsed((v) => !v);
+          }}
+          title={lang === 'zh' ? `同服冒险者 (${realm.onlineCount} 在线) — 点击展开聊天` : `Realm Fellows (${realm.onlineCount} Online) — Click to toggle chat`}
+          className="flex items-center gap-1.5 min-w-0 cursor-pointer hover:text-[#f0d078]"
+        >
           <Users className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
-          <span className="font-display text-[11px] font-bold text-[#f0d078] truncate">
-            {lang === 'zh' ? '同服冒险者' : 'Realm Fellows'}
+          <span className="text-[11px] font-mono-nums font-bold text-[#7dd3fc] shrink-0">
+            {realm.onlineCount}
           </span>
-          <span className="text-[10px] font-mono-nums text-[#7dd3fc] shrink-0">
-            {realm.onlineCount} {lang === 'zh' ? '在线' : 'Online'}
-          </span>
-        </div>
+          <MessageSquare className="w-3 h-3 text-[#c89b3c] shrink-0" />
+        </button>
 
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             data-testid="fellow-call-assist-btn"
             tabIndex={-1}
+            title={lang === 'zh' ? '呼唤附近同服玩家协战支援' : 'Call Nearby Fellows to Assist'}
             onClick={(e) => {
               e.currentTarget.blur();
               callFellowAssist();
             }}
-            className="px-1.5 py-0.5 rounded-xs bg-[#0e344d] hover:bg-[#144a6e] border border-[#38bdf8]/60 text-[#bae6fd] text-[9px] font-bold flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
+            className="p-1 rounded-xs bg-[#0e344d] hover:bg-[#144a6e] border border-[#38bdf8]/60 text-[#bae6fd] flex items-center justify-center cursor-pointer"
           >
-            <ShieldPlus className="w-2.5 h-2.5" />
-            <span>{lang === 'zh' ? '呼唤支援' : 'Assist'}</span>
+            <ShieldPlus className="w-3 h-3" />
           </button>
 
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              setCollapsed((v) => !v);
-            }}
-            aria-label={collapsed ? 'Expand Realm Chat' : 'Collapse Realm Chat'}
-            className="px-1 py-0.5 text-[10px] text-[#9b9587] hover:text-white cursor-pointer"
-          >
-            {collapsed ? <MessageSquare className="w-3 h-3" /> : '−'}
-          </button>
+          {!collapsed && (
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setCollapsed(true);
+              }}
+              aria-label="Collapse Realm Chat"
+              className="px-1 py-0.5 text-[10px] text-[#9b9587] hover:text-white cursor-pointer"
+            >
+              −
+            </button>
+          )}
         </div>
       </div>
 

@@ -1,5 +1,7 @@
 import type { BardingSlotId, MountId, PetSpeciesId } from '../sim/systems/mountsAndPetsEngine';
 import type { WarRigPartId, WarRigStationId } from '../sim/systems/siegeVehicleEngine';
+import type { WaveRespiteInterval, WaveShrineBuffId } from '../sim/systems/wavePacingEngine';
+import type { WarbandStance } from '../sim/systems/playabilityEngine';
 import type { EngravingSlot, RuneId } from '../sim/titanRelicsEngine';
 import type {
   AutoSalvageThreshold,
@@ -39,6 +41,13 @@ export type WorkerCommand =
   | { type: 'APPLY_GAMBIT_PRESET'; presetId: string }
   | { type: 'EQUIP_ITEM'; unitId: string; itemId: string }
   | { type: 'EQUIP_BEST'; unitId: string }
+  | { type: 'EQUIP_BEST_ALL' }
+  | { type: 'CRAFT_PROFESSION_GEAR'; profession: 'BLACKSMITH' | 'JEWELCRAFT'; heroId: string }
+  | {
+      type: 'GATHER_ZONE_ECOLOGY';
+      zoneId: string;
+      nodeKind: 'ORE_HERB' | 'SIDE_QUEST' | 'HIDDEN_CHEST' | 'RARE_ELITE';
+    }
   | { type: 'SALVAGE_ITEM'; itemId: string }
   | { type: 'SALVAGE_ALL' }
   | { type: 'SET_AUTO_SALVAGE'; threshold: AutoSalvageThreshold }
@@ -71,6 +80,7 @@ export type WorkerCommand =
   | { type: 'INTERACT_BATTLEFIELD_OBJECT'; objectId: string }
   // Gate 1: Hardcore Pacing (Camp Rest, Tavern Rested XP, Repair, Soulstone)
   | { type: 'TRIGGER_CAMP_REST' }
+  | { type: 'WARHORN_REGROUP' }
   | { type: 'REST_AT_TAVERN'; hours?: number }
   | { type: 'REPAIR_ALL_EQUIPMENT' }
   | { type: 'PRIME_SOULSTONE' }
@@ -105,6 +115,13 @@ export type WorkerCommand =
   // Simulated MMO Fellow Players & World Chat
   | { type: 'SEND_REALM_CHAT'; text: string }
   | { type: 'CALL_FELLOW_ASSIST'; fellowId?: string }
+  // Wave Pacing & Safe Campfire Respite
+  | { type: 'SET_WAVE_PACING_CONFIG'; wavesPerRespite?: WaveRespiteInterval; autoAdvance?: boolean }
+  | { type: 'SOUND_NEXT_WAVE_HORN' }
+  | { type: 'ENTER_CAMP_RESPITE_NOW' }
+  | { type: 'PICK_WAVE_SHRINE_BUFF'; buffId: WaveShrineBuffId }
+  // Tactical Warband Stances & Live Playability
+  | { type: 'SET_WARBAND_STANCE'; stance: WarbandStance }
   | { type: 'REQUEST_SAVE'; manual?: boolean }
   | { type: 'IMPORT_SAVE'; state: SerializedGameState; nowMs: number }
   | { type: 'RESET_SAVE' };

@@ -6,6 +6,11 @@ import {
   getItemDurability,
   RESURRECTION_SICKNESS_STAT_PENALTY,
 } from './systems/hardcorePacing';
+import {
+  getEffectiveThreat,
+  getPullThresholdForUnit,
+  isUnitIncapacitated,
+} from './systems/tacticalAI';
 import type { PartyRunewordAuras, UnitEngravingModifiers } from './titanRelicsEngine';
 import type {
   ActiveWorldBuff,
@@ -356,13 +361,18 @@ export function distanceXZ(a: { x: number; z: number }, b: { x: number; z: numbe
 }
 
 /**
- * Sticky Aggro evaluation (Classic 110% melee / 130% ranged rule).
+ * Sticky Aggro evaluation (Classic 110% melee / 130% ranged rule + Fade suppression).
  */
 export function resolveStickyAggroTarget(enemy: UnitState, livingPlayers: UnitState[]): string | null {
   if (livingPlayers.length === 0) return null;
 
   const byId = new Map<string, UnitState>();
   for (const p of livingPlayers) byId.set(p.id, p);
+
+  // Incapacitated enemies (Polymorph / Sap / Freezing Trap) stay asleep and do not switch targets
+  if (isUnitIncapacitated(enemy)) {
+    return enemy.currentTargetId && byId.has(enemy.currentTargetId) ? enemy.currentTargetId : null;
+  }
 
   if (enemy.tauntedByUnitId && (enemy.tauntRemainingTicks ?? 0) > 0) {
     if (byId.has(enemy.tauntedByUnitId)) {
@@ -376,7 +386,7 @@ export function resolveStickyAggroTarget(enemy: UnitState, livingPlayers: UnitSt
     let bestId: string | null = null;
     let bestThreat = -1;
     for (const p of livingPlayers) {
-      const th = enemy.threatTable[p.id] ?? 0;
+      const th = getEffectiveThreat(enemy, p);
       if (th > bestThreat) {
         bestThreat = th;
         bestId = p.id;
@@ -387,15 +397,15 @@ export function resolveStickyAggroTarget(enemy: UnitState, livingPlayers: UnitSt
     return tank ? tank.id : livingPlayers[0].id;
   }
 
-  const currentThreat = enemy.threatTable[currentId] ?? 0;
+  const currentPlayer = byId.get(currentId)!;
+  const currentThreat = getEffectiveThreat(enemy, currentPlayer);
   let winnerId = currentId;
   let winnerThreat = currentThreat;
 
   for (const p of livingPlayers) {
     if (p.id === currentId) continue;
-    const th = enemy.threatTable[p.id] ?? 0;
-    const isMelee = p.attackRange <= 3.5 || distanceXZ(enemy.pos, p.pos) <= 3.5;
-    const thresholdMult = isMelee ? 1.1 : 1.3;
+    const th = getEffectiveThreat(enemy, p);
+    const thresholdMult = getPullThresholdForUnit(enemy, p);
     if (th > currentThreat * thresholdMult && th > winnerThreat) {
       winnerId = p.id;
       winnerThreat = th;
